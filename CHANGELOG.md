@@ -1,5 +1,9 @@
 # Changelog
 
+## [26.12.15-lhg] - 2026-12-15
+
+- Add exact support for DSH 0.3.0-rc.2. Use the new host SessionStore location for durable side-question routing while preserving the old host path and the existing customizations.
+
 ## [26.11.19-lhg] - 2026-11-19
 
 - Admit verified DSH 0.2.2-rc.5. Keep prior exact host support and all existing custom behavior. This update does not include the upstream reconnection feature.

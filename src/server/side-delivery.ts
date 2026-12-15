@@ -1,6 +1,15 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { appendPluginRecord, pluginRecordOf, type SessionId } from '@deepseek-ai/dsh-session'
+import type { SessionId } from '@deepseek-ai/dsh-session'
+import * as sessionApi from '@deepseek-ai/dsh-session'
+
+type PluginRecords = Pick<typeof sessionApi, 'appendPluginRecord' | 'pluginRecordOf'>
+// 0.3 moves the live Session implementation and plugin records to session-store.
+const legacy = sessionApi as Partial<PluginRecords>
+const storePackage = '@deepseek-ai/dsh-session-store'
+const { appendPluginRecord, pluginRecordOf } = typeof legacy.appendPluginRecord === 'function' && typeof legacy.pluginRecordOf === 'function'
+  ? legacy as PluginRecords
+  : await import(storePackage) as PluginRecords
 import type { SideChildAddress } from '../shared'
 
 const CHILD_RECORD = 'plugin:michengai-btw/child'
