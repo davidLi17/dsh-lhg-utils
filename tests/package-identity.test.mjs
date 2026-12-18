@@ -39,7 +39,7 @@ it('restricts DSH peers to the legacy fixture matrix and the exact 0.3 release c
   // Without engines.dsh, native DSH admission evaluates these peer ranges.
   assert.equal(pkg.engines.dsh, undefined)
   for (const [name, range] of Object.entries(pkg.peerDependencies)) {
-    if (name.startsWith('@deepseek-ai/dsh-')) assert.deepEqual(range.split(' || '), [...supported, '0.3.0-rc.2', '0.3.0-rc.3'], name)
+    if (name.startsWith('@deepseek-ai/dsh-')) assert.deepEqual(range.split(' || '), [...supported, '0.3.0-rc.2', '0.3.0-rc.3', '0.3.0-rc.4'], name)
   }
   // Legacy fixture packages are independently installable; RC.2 uses a different host composition.
   assert.ok(read('scripts/test-compatibility.mjs').includes(`const supported = ${JSON.stringify(supported).replaceAll('"', "'").replaceAll(',', ', ')}`))
