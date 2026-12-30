@@ -43,6 +43,15 @@ it('右键选区外或可编辑内容时保留原有菜单', () => {
   expect(captureSelection(scope, p)).toBeUndefined()
 })
 
+it('忽略开发版宿主标记的隐藏过程和禁止文本交互的区域', () => {
+  const { scope, p } = fixture()
+  p.parentElement!.setAttribute('data-turn-process-hidden', 'true')
+  expect(captureSelection(scope, p)).toBeUndefined()
+  p.parentElement!.removeAttribute('data-turn-process-hidden')
+  p.setAttribute('data-text-interaction-exclude', '')
+  expect(captureSelection(scope, p)).toBeUndefined()
+})
+
 it('服务端保留引用原文，拒绝空引用、非法类型和超长引用', () => {
   const request = { id: 'request01', question: '为什么？', reference: '  const x = 1\n', locale: 'zh' }
   expect(parseRequest(JSON.stringify(request))).toMatchObject(request)

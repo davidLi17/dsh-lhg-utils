@@ -79,6 +79,21 @@ it('划词横条到快捷解释固定引用，发送至原会话并以折叠引�
   expect(mount.querySelector('.btw-answer')?.textContent).toBe('引用解释')
 })
 
+it('跟随新版正文 pointerup 事件，忽略随后的兼容鼠标事件', async () => {
+  vi.stubGlobal('PointerEvent', MouseEvent)
+  await act(async () => root.render(React.createElement(SelectionAsk, { store, sessionId: 'session-b', t: translate() })))
+  const p = scope.querySelector('p')!
+  const range = document.createRange()
+  range.selectNodeContents(p)
+  window.getSelection()!.addRange(range)
+  await act(async () => { p.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })) })
+  expect(mount.querySelector('.btw-selection-menu')).toBeTruthy()
+  await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+  await open()
+  expect(mount.querySelector('.btw-selection-menu')).toBeNull()
+  expect(run).not.toHaveBeenCalled()
+})
+
 it('Esc 取消不发送请求；卸载移除事件监听', async () => {
   expect((await open(true)).defaultPrevented).toBe(false)
   await open()

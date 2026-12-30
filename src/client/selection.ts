@@ -16,7 +16,7 @@ export function captureSelectionDetails(scope: HTMLElement, target: Element): Ca
   // 真实 Chat 渲染节点为 assistant-step；assistant 是消息层名称，兼容保留旧布局。
   const row = start?.closest('[data-chat-flow-kind="assistant-step"], [data-chat-flow-kind="assistant"], [data-chat-flow-kind="user"]')
   if (!row || !scope.contains(row) || !end || !row.contains(end) || !row.contains(target)) return
-  const excluded = 'input, textarea, button, [contenteditable]:not([contenteditable="false"]), [hidden], [data-turn-process-inline]'
+  const excluded = 'input, textarea, button, [contenteditable]:not([contenteditable="false"]), [hidden], [data-turn-process-inline], [data-turn-process-hidden], [data-text-interaction-exclude]'
   if ([start, end, target].some(node => node?.closest(excluded))) return
   const text = selection.toString().trim()
   if (!text) return

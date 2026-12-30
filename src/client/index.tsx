@@ -42,6 +42,7 @@ type LiveCommandUi = {
   candidates?: (...args: unknown[]) => unknown
   dispatch?: (pick: { candidate?: { name?: string }; session?: unknown; span?: unknown }) => unknown
   matchSpace?: (session: unknown, token: string) => unknown
+  matchClaim?: (session: unknown, token: string, signal: AbortSignal) => Promise<unknown>
   matchEnter?: (session: unknown, line: string, signal: AbortSignal, envelope: { attachments?: number; images?: number }) => unknown
   execute?: (session: unknown, line: string, attachments?: unknown) => unknown
 }
@@ -82,6 +83,21 @@ function attachOfficialBtw(commandUi: unknown, claim: (sessionId: string) => Pic
     const original = live.matchSpace.bind(live)
     live.matchSpace = (session, token) => token === '/btw' ? (isSubagent(sessionIdOf(session)) ? undefined : claim(sessionIdOf(session))) : original(session, token)
     restore.push(() => { live.matchSpace = original })
+  }
+
+  // 0.4 恢复草稿会单独解析命令。保留宿主目录检查和取消，恢复时不发起旁问。
+  if (typeof live.matchClaim === 'function') {
+    const original = live.matchClaim
+    live.matchClaim = async (session, token, signal) => {
+      const restored = await original.call(live, session, token, signal)
+      if (token !== '/btw' || !restored) return restored
+      signal.throwIfAborted()
+      const id = sessionIdOf(session)
+      if (isSubagent(id)) return undefined
+      const outcome = claim(id)
+      return outcome && typeof outcome === 'object' && 'claim' in outcome ? outcome.claim : undefined
+    }
+    restore.push(() => { live.matchClaim = original })
   }
 
   if (typeof live.matchEnter === 'function') {

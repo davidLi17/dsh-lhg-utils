@@ -24,6 +24,7 @@ async function setup() {
     candidates: vi.fn(async (_session?: unknown) => [{ name: 'btw' }, { name: 'compact' }]),
     dispatch: vi.fn((_pick: unknown): unknown => 'host'),
     matchSpace: vi.fn((_session: unknown, _token: string): unknown => undefined),
+    matchClaim: vi.fn(async (_session: unknown, token: string, _signal: AbortSignal): Promise<unknown> => token === '/missing' ? undefined : { token }),
     matchEnter: vi.fn(async (_session: unknown, _line: string, _signal: AbortSignal, _envelope: object): Promise<unknown> => undefined),
     execute: vi.fn(async (_session: unknown, _line: string): Promise<unknown> => ({ kind: 'success' })),
   }
@@ -89,12 +90,33 @@ it('子代理不显示旁问候选或认领命令，普通分叉会话仍可用'
       const session = { sessionId: id }
       await expect(h.commands.candidates(session)).resolves.toEqual([{ name: 'compact' }])
       expect(h.commands.matchSpace(session, '/btw')).toBeUndefined()
+      await expect(h.commands.matchClaim(session, '/btw', new AbortController().signal)).resolves.toBeUndefined()
       expect(h.commands.dispatch({ session, candidate: { name: 'btw' } })).toBeUndefined()
       await expect(h.commands.matchEnter(session, '/btw 问题', new AbortController().signal, {})).rejects.toThrow('subagent')
       await expect(h.commands.execute(session, '/btw 问题')).resolves.toMatchObject({ kind: 'error' })
     }
     expect(h.commands.matchSpace({ sessionId: 'ordinary-fork' }, '/btw')).toHaveProperty('claim')
     expect(h.execute).not.toHaveBeenCalled()
+  } finally { await h.ctx.fiber.dispose() }
+})
+
+it('恢复 /btw 草稿保留宿主目录和取消检查，仅提交时启动旁问', async () => {
+  const h = await setup()
+  try {
+    const session = { sessionId: 'main' }
+    const controller = new AbortController()
+    const restore = (token: string) => h.commands.matchClaim(session, token, controller.signal)
+    await expect(restore('/compact')).resolves.toEqual({ token: '/compact' })
+    await expect(restore('/missing')).resolves.toBeUndefined()
+    const restored = await restore('/btw') as { submit(args: string, ctx: Context, attachments: unknown[]): Promise<unknown> }
+    expect(restored).toMatchObject({ name: 'btw', token: '/btw ' })
+    controller.abort()
+    await expect(restore('/btw')).rejects.toMatchObject({ name: 'AbortError' })
+    expect(h.execute).not.toHaveBeenCalled()
+    await expect(restored.submit('恢复的问题', h.ctx, [])).resolves.toEqual({ kind: 'success' })
+    expect(h.execute).toHaveBeenCalledOnce()
+    expect(h.execute.mock.calls[0]?.[1]).toMatch(/^\/btw-run /)
+    expect(h.store().getSnapshot()[0]).toMatchObject({ sessionId: 'main', question: '恢复的问题' })
   } finally { await h.ctx.fiber.dispose() }
 })
 

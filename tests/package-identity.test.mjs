@@ -33,14 +33,16 @@ it('annotation storage and protocol retain their existing namespace', () => {
   assert.ok(read('src/annotations/core.js').includes('export const STORAGE_PREFIX = `${SOURCE}:v1:`'))
 })
 
-it('restricts DSH peers to the legacy fixture matrix and the exact 0.3 release candidate', () => {
+it('restricts DSH and prerelease Cordis peers to verified hosts', () => {
   const pkg = JSON.parse(read('package.json'))
   const supported = ['0.2.1-rc.1', '0.2.1-rc.2', '0.2.1-rc.3', '0.2.1-rc.5', '0.2.2-rc.1', '0.2.2-rc.2', '0.2.2-rc.3', '0.2.2-rc.4', '0.2.2-rc.5']
   // Without engines.dsh, native DSH admission evaluates these peer ranges.
   assert.equal(pkg.engines.dsh, undefined)
   for (const [name, range] of Object.entries(pkg.peerDependencies)) {
-    if (name.startsWith('@deepseek-ai/dsh-')) assert.deepEqual(range.split(' || '), [...supported, '0.3.0-rc.2', '0.3.0-rc.3', '0.3.0-rc.4', '0.3.0-rc.5'], name)
+    if (name.startsWith('@deepseek-ai/dsh-')) assert.deepEqual(range.split(' || '), [...supported, '0.3.0-rc.2', '0.3.0-rc.3', '0.3.0-rc.4', '0.3.0-rc.5', '0.4.1-alpha.1'], name)
   }
+  assert.equal(pkg.peerDependencies['@deepseek-ai/cordis'], '^4.0.2 || 4.3.1-alpha.1')
+  assert.deepEqual(JSON.parse(read('package-lock.json')).packages[''].peerDependencies, pkg.peerDependencies)
   // Legacy fixture packages are independently installable; RC.2 uses a different host composition.
   assert.ok(read('scripts/test-compatibility.mjs').includes(`const supported = ${JSON.stringify(supported).replaceAll('"', "'").replaceAll(',', ', ')}`))
 })

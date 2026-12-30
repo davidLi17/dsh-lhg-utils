@@ -1,5 +1,9 @@
 # Changelog
 
+## [26.12.30-lhg] - 2026-12-30
+
+- Support DSH 0.4.1-alpha.1 and Cordis 4.3.1-alpha.1 alongside existing hosts. Restored /btw drafts use the side-question bubble.
+
 ## [26.12.15-lhg] - 2026-12-15
 
 - Add exact support for DSH 0.3.0-rc.2. Use the new host SessionStore location for durable side-question routing while preserving the old host path and the existing customizations.

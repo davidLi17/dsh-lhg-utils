@@ -102,9 +102,11 @@ export function SelectionAsk({
         form: false,
       })
     }
-    scope.addEventListener('mouseup', open)
+    // 与宿主正文选区使用同一种结束事件，避免 pointerup 后的兼容鼠标事件重复打开。
+    const release = typeof window.PointerEvent === 'function' ? 'pointerup' : 'mouseup'
+    scope.addEventListener(release, open)
     scope.addEventListener('keyup', open)
-    return () => { mounted.current = false; scope.removeEventListener('mouseup', open); scope.removeEventListener('keyup', open) }
+    return () => { mounted.current = false; scope.removeEventListener(release, open); scope.removeEventListener('keyup', open) }
   }, [sessionId, draft?.form])
 
   useLayoutEffect(() => {
