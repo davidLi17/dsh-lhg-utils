@@ -5,7 +5,7 @@ export type EffortDirectory = Pick<ModelDirectory, 'store' | 'select'>;
 /** Use only the provider's ordered catalog; unknown/default-less selections are inert. */
 export declare function effortPosition(state: ModelDirectoryState): {
     current: ModelSelection;
-    efforts: readonly import("@deepseek-ai/dsh-api-session-controller/types").ModelReasoningEffort[];
+    efforts: readonly import("@deepseek-ai/dsh-api-settings-controller/types").ModelReasoningEffort[];
     index: number;
 } | undefined;
 /** Serialize each session independently; only durable directory confirmation advances a queue. */

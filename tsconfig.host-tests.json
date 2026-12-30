@@ -1,0 +1,8 @@
+{
+  "extends": "./tsconfig.build.json",
+  "include": [
+    "tests/sidechat-host.test.ts",
+    "tests/module-settings.test.ts"
+  ],
+  "exclude": []
+}

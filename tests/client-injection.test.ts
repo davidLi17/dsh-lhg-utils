@@ -1,205 +1,135 @@
-import { Context, Service } from '@deepseek-ai/cordis'
+// @vitest-environment jsdom
+import { Context, type Plugin } from '@deepseek-ai/cordis'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { runInThisContext } from 'node:vm'
-import { afterEach, expect, it, vi } from 'vitest'
-import * as clientPlugin from '../src/client/index'
+import { expect, it, vi } from 'vitest'
+import { DEFAULT_MODULE_SETTINGS, type ModuleSettings } from '../src/module-settings'
 import { hostLocaleRuntime } from './host-client-fixtures'
 
-afterEach(() => vi.unstubAllGlobals())
+const tick = async () => { for (let i = 0; i < 6; i++) await new Promise(resolve => setTimeout(resolve, 0)) }
 
-it('真实 Cordis 依赖检查下可通过官方指令目录发送旁问', async () => {
+it('loads the browser factory and toggles the complete Sidechat UI independently of annotations', async () => {
   const ctx = new Context()
-  const denied: string[] = []
-  const execute = vi.fn(async (_session: string, _line: string, _images: unknown[], _signal?: AbortSignal) => ({ ok: true, value: { result: { kind: 'success', text: '回答' } } }))
-  const commandUi = {
-    candidates: async () => ([
-      { name: 'compact', description: '压缩以上对话内容' },
-      { name: 'btw', description: '旧描述' },
-    ]),
-    dispatch: (pick: { candidate?: { name?: string }; session?: unknown }) => pick as unknown,
-    matchSpace: (_session: unknown, token: string) => token as unknown,
-    matchEnter: async (_session: unknown, line: string, _signal?: AbortSignal, _envelope?: { attachments?: number }) => line as unknown,
-    execute: async (_session: unknown, line: string, _attachments?: unknown) => ({ kind: 'host', line }),
+  const owner = '@davidli/dsh-lhg-btw'
+  const require = createRequire(import.meta.url)
+  const externals = new Set<string>()
+  let client!: Plugin
+  const load = ({ id, factory }: { id: string; factory: (resolve: (key: string) => unknown) => Plugin }) => {
+    expect(id).toBe(owner)
+    client = factory(key => {
+      externals.add(key)
+      return key === '@deepseek-ai/dsh-client-ui-primitives/client' ? {} : require(key)
+    })
   }
-  let implementation = clientPlugin
-  const fallback = createRequire(import.meta.url)
-  const safeRequire = ((id: string) => id === '@deepseek-ai/dsh-client-ui-primitives' ? { Modal: () => null, Button: () => null } : fallback(id)) as typeof fallback
-  const loader = { load: (entry: { id: string; factory: (require: typeof fallback) => typeof clientPlugin }) => {
-    expect(entry.id).toBe('@davidli/dsh-lhg-btw')
-    implementation = entry.factory(safeRequire)
-  } }
-  class Remote extends Service {
-    constructor(context: Context) { super(context, 'remote') }
-    get commands() {
-      try { return (this.ctx as Context & { 'remote.commands': { execute: typeof execute } })['remote.commands'] }
-      catch (error) { denied.push((error as Error).message); throw error }
-    }
+  vi.stubGlobal('__ModuleLoader__', { load })
+  const storage = { getItem: vi.fn(() => '{"annotations":[{"id":"saved"}]}'), setItem: vi.fn(), removeItem: vi.fn() }
+  vi.stubGlobal('localStorage', storage)
+  const registry = new Map<string, any>()
+  const register = (key: string, value: unknown) => {
+    if (registry.has(key)) throw new Error('Duplicate ' + key)
+    registry.set(key, value)
+    return () => { registry.delete(key) }
   }
-  const injectedStyles: { dataset: Record<string, string>; textContent?: string; removed?: boolean }[] = []
-  vi.stubGlobal('window', { addEventListener: () => {}, removeEventListener: () => {}, localStorage: { getItem: () => null, setItem: () => {} }, __ModuleLoader__: loader })
-  vi.stubGlobal('document', {
-    createElement: (tag: string) => {
-      const el: { dataset: Record<string, string>; textContent: string; removed?: boolean; remove: () => void } = {
-        dataset: {} as Record<string, string>,
-        textContent: '',
-        remove: () => { el.removed = true },
-      }
-      if (tag === 'style') injectedStyles.push(el)
-      return el
-    },
-    head: { append: () => {} },
-  })
-  ctx.provide('sessions', { scope: () => ctx })
-  ctx.provide('uiConversation', {})
-  ctx.provide('inputTriggers', { registerSource: () => () => {} })
-  ctx.provide('conversation', { input: { for: () => ({}) } })
-  ctx.provide('slots', { entries: () => [], inject: () => () => {} })
-  ctx.provide('commandUi', commandUi)
-  const LocaleRuntime = hostLocaleRuntime()
-  const locale = new LocaleRuntime(ctx)
-  ctx.provide('locale', locale)
-  const provider = ctx.plugin((scope: Context) => { scope.provide('remote.commands', { execute }) })
-  await provider.await()
-  new Remote(ctx)
-  if (process.env.DSH_BTW_BUNDLE === '1') runInThisContext(readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8'))
-  const plugin = ctx.plugin(implementation)
+  const actions = { register: (entry: any) => register(entry.id ?? entry.name ?? ('resource:' + entry.protocol), entry) }
+  const sourceStop = vi.fn(), registerSource = vi.fn(() => sourceStop)
+  const fork = vi.fn(async () => ({ ok: true, value: { sessionId: 'child' } }))
+  const archiveUnused = vi.fn(async () => ({ ok: true, value: { archived: true } }))
+  const releaseRemote = vi.fn()
+  const mount = vi.fn(async () => releaseRemote)
+  const openResourceIn = vi.fn(), insertQuote = vi.fn(), release = vi.fn()
+  const snapshot = (value: unknown) => ({ getSnapshot: () => value, subscribe: () => () => {} })
+  let settings = { ...DEFAULT_MODULE_SETTINGS }
+  const watchers = new Set<() => void>()
+  const unsubscribe = vi.fn()
+  const get = vi.fn(() => ({ getSnapshot: () => ({ value: settings }), subscribe: (fn: () => void) => {
+    watchers.add(fn); return () => { watchers.delete(fn); unsubscribe() }
+  } }))
+  const set = async (change: Partial<ModuleSettings>) => {
+    settings = { ...settings, ...change }
+    for (const fn of watchers) fn()
+    await tick()
+  }
+  const Locale = hostLocaleRuntime()
+  const sidechat = { fork, archiveUnused }
+  const services = {
+    locale: new Locale(ctx), configForms: { get }, commandUi: actions, contextMenus: actions,
+    shortcuts: actions, sidebarRightTabs: actions, sessionPanelActivities: actions, resources: actions,
+    sessions: { scope: () => ctx, list: snapshot({ byId: { child: { origin: 'side', retainedBy: {} } } }),
+      retain: () => ({ binding: { ctx }, release }) },
+    uiWorkspace: {}, workspaces: { list: snapshot({ archivedSessionIds: [] }) },
+    uiSession: { sessionStatus: snapshot({}) }, 'uiSession:sessionStatus': snapshot({}),
+    uiConversation: {}, conversation: { input: { for: () => ({ insertQuote }) } },
+    inputTriggers: { registerSource }, remoteAccess: { source: () => snapshot(true) },
+    sidebarRight: { mounted: snapshot('main'), openTabs: snapshot([]), openResourceIn,
+      registerCloseHandler: (name: string, fn: Function) => register('close:' + name, fn) },
+    remote: { $mount: mount, sidechat, session: {} }, 'remote:sidechat': sidechat, 'remote:session': {},
+    slots: { entries: () => [], inject: (_name: string, callback: Function) => callback(),
+      register: (entry: any) => register(entry.name + ':' + (entry.id ?? entry.key ?? ''), entry) },
+  }
   try {
+    runInThisContext(readFileSync(require.resolve('@davidli/dsh-lhg-btw/client'), 'utf8'))
+    expect([...externals].sort()).toEqual(['react', 'react-dom', 'react/jsx-runtime', 'zod', '@deepseek-ai/cordis',
+      '@deepseek-ai/dsh-client-store', '@deepseek-ai/dsh-client-ui-primitives/client'].sort())
+    for (const [key, service] of Object.entries(services)) ctx.provide(key, service)
+    const plugin = ctx.plugin(client)
     await plugin.await()
-    const picked = commandUi.dispatch({ candidate: { name: 'btw' }, session: { sessionId: 'test-session' } })
-    if (!picked || typeof picked !== 'object' || !('claim' in picked) || !picked.claim || typeof picked.claim !== 'object' || !('submit' in picked.claim)) throw new Error('未取得旁问输入处理器')
-    expect(picked).toMatchObject({ claim: { name: 'btw', token: '/btw ' } })
-    const submit = picked.claim.submit as (args: string, actx: unknown, attachments: unknown[]) => Promise<{ kind: string }>
-    await expect(submit('你好', ctx, [{ type: 'image' }])).resolves.toMatchObject({ kind: 'error' })
-    expect(execute).not.toHaveBeenCalled()
-    await submit('你好', ctx, [])
-    await new Promise(resolve => setImmediate(resolve))
-    expect(denied).toEqual([])
-    expect(execute).toHaveBeenCalledWith('test-session', expect.stringContaining('/btw-run '), [], expect.any(AbortSignal))
-    expect(JSON.parse(execute.mock.calls[0]![1].slice('/btw-run '.length))).toMatchObject({ question: '你好', locale: 'en' })
-    const spaced = commandUi.matchSpace({ sessionId: 'test-session' }, '/btw')
-    expect(spaced).toMatchObject({ claim: { token: '/btw ' } })
-    const entered = await commandUi.matchEnter({ sessionId: 'test-session' }, '/btw abcdef', new AbortController().signal, { attachments: 0 })
-    expect(entered).toMatchObject({ claim: { token: '/btw ' } })
-    if (!entered || typeof entered !== 'object' || !('claim' in entered)) throw new Error('未取得回车认领结果')
-    const claim = entered.claim as { token: string; submit: typeof submit }
-    const draft = claim.token + 'abcdef'
-    expect(draft).toBe('/btw abcdef')
-    await claim.submit(draft.slice(claim.token.length), ctx, [])
-    await new Promise(resolve => setImmediate(resolve))
-    expect(JSON.parse(execute.mock.calls[1]![1].slice('/btw-run '.length))).toMatchObject({ question: 'abcdef' })
-    await expect(commandUi.matchEnter({ sessionId: 'test-session' }, '/btw 你好', new AbortController().signal, { attachments: 1 })).rejects.toThrow()
-    await expect(commandUi.execute({ sessionId: 'test-session' }, '/btw 你好')).resolves.toMatchObject({ kind: 'success' })
-    const english = await commandUi.candidates() as { name: string; icon?: unknown }[]
-    expect(english[0]).toEqual({ name: 'compact', description: '压缩以上对话内容' })
-    expect(english[1]).toMatchObject({
-      name: 'btw',
-      label: 'Side question',
-      description: 'Answer in context, using host tools when needed',
-      hint: 'Side question',
-    })
-    expect(english[1]?.icon).toEqual(expect.any(Function))
-    locale.setLocale('zh')
-    const chinese = await commandUi.candidates()
-    expect(chinese[1]).toMatchObject({
-      name: 'btw',
-      label: '旁问',
-      description: '结合上下文回答，按需使用宿主工具',
-      hint: '旁问内容',
-    })
-    expect(injectedStyles).toHaveLength(2)
-    expect(injectedStyles.find(s => s.dataset.michengaiBtw === '')?.dataset).toMatchObject({
-      plugin: '@davidli/dsh-lhg-btw',
-      pluginCss: '@davidli/dsh-lhg-btw/client.css',
-      michengaiBtw: '',
-    })
-  } finally {
+    await tick()
+    expect(get).toHaveBeenCalledWith('michengai-btw')
+    expect(registerSource).toHaveBeenCalledOnce()
+    expect(mount).toHaveBeenCalledWith(expect.objectContaining({ package: owner }))
+    expect(registry.get(owner)).toMatchObject({ kind: 'sidechat', guide: [{ order: 40 }] })
+    expect(registry.get('sidechat.new').defaults['desktop:windows']).toEqual({ code: 'KeyS', modifiers: ['primary', 'alt'] })
+    expect(registry.has('resource:sidechat')).toBe(true)
+    expect(registry.get('sidechat').order).toBe(220)
+    for (const key of ['sidechat.rename', 'sidechat.id', 'sidechat.archive', 'conversation.chat.assistant-actions:sidechat.insert']) {
+      expect(registry.has(key)).toBe(true)
+    }
+    const style = () => document.querySelector('style[data-plugin-css$="sidechat.css"]')
+    expect(style()?.textContent).toMatch(/\.views_root\s*\{[^}]*--dsw-alias-bg-base[^}]*isolation: isolate/)
+    for (const name of ['side', 'btw']) {
+      const command = registry.get(name)
+      expect(command.available()).toBe(true)
+      command.ui.run({ sessionId: 'main' })
+    }
+    await tick()
+    expect(fork).toHaveBeenCalledTimes(2)
+    expect(openResourceIn).toHaveBeenCalledWith('main', 'dsh-resource://sidechat/session/child', { kind: 'sidechat' })
+    registry.get('conversation.chat.selection-actions:sidechat.selection').inject().forkWithQuote('main', ' quote ')
+    await tick()
+    expect(insertQuote).toHaveBeenCalledWith('quote')
+    expect(release).toHaveBeenCalledOnce()
+    registry.get('close:sidechat')('main', { id: 'tab', contentId: 'dsh-resource://sidechat/session/child' })
+    await tick()
+    expect(archiveUnused).toHaveBeenCalledWith({ sessionId: 'child' })
+    await set({ btw: false })
+    expect(style()).toBeNull()
+    expect(releaseRemote).toHaveBeenCalledOnce()
+    expect(registry.has('side')).toBe(false)
+    expect(registry.has('recap')).toBe(true)
+    expect(sourceStop).not.toHaveBeenCalled()
+    await set({ annotations: false })
+    expect(sourceStop).toHaveBeenCalledOnce()
+    expect(document.querySelector('style[data-plugin-css]')).toBeNull()
+    await set({ annotations: true })
+    expect(registerSource).toHaveBeenCalledTimes(2)
+    expect(storage.setItem).not.toHaveBeenCalled()
+    expect(storage.removeItem).not.toHaveBeenCalled()
+    await set({ btw: true })
+    expect(mount).toHaveBeenCalledTimes(2)
+    expect(registry.has('side')).toBe(true)
     await plugin.dispose()
+    expect(unsubscribe).toHaveBeenCalledOnce()
+    expect(releaseRemote).toHaveBeenCalledTimes(2)
+    settings = { ...settings, btw: false, annotations: false }
+    const disabled = ctx.plugin(client)
+    await disabled.await()
+    await tick()
+    expect(mount).toHaveBeenCalledTimes(2)
+    await disabled.dispose()
+    expect(document.querySelector('style[data-plugin-css]')).toBeNull()
+  } finally {
     await ctx.fiber.dispose()
-    expect(injectedStyles.every(s => s.removed)).toBe(true)
+    vi.unstubAllGlobals()
   }
-})
-
-it('DSH 0.2.0-rc.2 claimStyles 不会误认领或因其他插件卸载而摘除 BTW 样式', async () => {
-  const allStyles: any[] = []
-  const createStyle = () => {
-    const el: any = {
-      dataset: {} as Record<string, string>,
-      textContent: '',
-      isConnected: true,
-      getAttribute: (k: string) => {
-        if (k === 'data-plugin') return el.dataset.plugin ?? null
-        if (k === 'data-plugin-css') return el.dataset.pluginCss ?? null
-        return null
-      },
-      setAttribute: (k: string, v: string) => {
-        if (k === 'data-plugin') el.dataset.plugin = v
-        if (k === 'data-plugin-css') el.dataset.pluginCss = v
-      },
-      remove: () => {
-        el.isConnected = false
-        const idx = allStyles.indexOf(el)
-        if (idx >= 0) allStyles.splice(idx, 1)
-      },
-    }
-    allStyles.push(el)
-    return el
-  }
-
-  // 模拟 DSH 0.2.0-rc.2 宿主的 claimStyles 与 removeOwnedStyles
-  const hostClaimStyles = (id: string) => {
-    for (const el of allStyles.filter(s => s.getAttribute('data-plugin') === null)) {
-      el.setAttribute('data-plugin', id)
-    }
-  }
-  const hostRemoveOwnedStyles = (id: string) => {
-    for (const el of [...allStyles]) {
-      if (el.getAttribute('data-plugin') === id) el.remove()
-    }
-  }
-
-  vi.stubGlobal('document', {
-    createElement: (tag: string) => tag === 'style' ? createStyle() : ({ dataset: {}, remove: () => {} }),
-    head: { append: () => {} },
-    documentElement: { append: () => {} },
-  })
-  vi.stubGlobal('window', { addEventListener: () => {}, removeEventListener: () => {}, localStorage: { getItem: () => null, setItem: () => {} }, __ModuleLoader__: { load: () => {} } })
-
-  const ctx = new Context()
-  class Remote extends Service {
-    constructor(context: Context) { super(context, 'remote') }
-    get commands() { return { execute: async () => ({ ok: true, value: { result: { kind: 'success' } } }) } }
-  }
-  ctx.provide('sessions', { scope: () => ctx })
-  ctx.provide('uiConversation', {})
-  ctx.provide('inputTriggers', { registerSource: () => () => {} })
-  ctx.provide('conversation', { input: { for: () => ({}) } })
-  ctx.provide('slots', { entries: () => [], inject: () => () => {}, register: () => () => {} })
-  ctx.provide('commandUi', { candidates: async () => [], dispatch: () => ({}), matchSpace: () => ({}), matchEnter: async () => ({}), execute: async () => ({}) })
-  const LocaleRuntime = hostLocaleRuntime()
-  ctx.provide('locale', new LocaleRuntime(ctx))
-  new Remote(ctx)
-
-  const plugin = ctx.plugin({ apply: clientPlugin.apply })
-  await plugin.await()
-
-  const btwStyle = allStyles.find(s => s.dataset.michengaiBtw !== undefined)
-  expect(btwStyle).toBeDefined()
-  expect(btwStyle.dataset.plugin).toBe('@davidli/dsh-lhg-btw')
-  expect(btwStyle.dataset.pluginCss).toBe('@davidli/dsh-lhg-btw/client.css')
-  expect(btwStyle.textContent).toContain('.btw-selection-dialog,.btw-selection-menu{position:fixed;box-sizing:border-box;background:var(--dsw-alias-bg-layer-2)')
-  expect(btwStyle.textContent).toContain('.btw-bubble{background:var(--dsw-alias-bg-layer-2)')
-
-  // 模拟宿主加载另一个插件
-  hostClaimStyles('other-theme-plugin')
-  expect(btwStyle.dataset.plugin).toBe('@davidli/dsh-lhg-btw')
-
-  // 模拟另一个插件卸载/重载触发样式清理
-  hostRemoveOwnedStyles('other-theme-plugin')
-  expect(btwStyle.isConnected).toBe(true)
-
-  // 模拟 BTW 自身卸载时正常清理
-  await plugin.dispose()
-  await ctx.fiber.dispose()
-  expect(btwStyle.isConnected).toBe(false)
 })

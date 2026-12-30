@@ -1,97 +1,26 @@
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { spawnSync } from 'node:child_process'
-import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+// This fork requires the Session and browser APIs from DSH 0.4.1-alpha.1.
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { validateTypertManifest } from '@deepseek-ai/dsh-typert-loader'
 
-// 用最新版编译，再独立安装各版宿主运行测试，禁止旧版从开发目录借用新版宿主包。
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
-const lock = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8'))
-const supported = ['0.2.1-rc.1', '0.2.1-rc.2', '0.2.1-rc.3', '0.2.1-rc.5', '0.2.2-rc.1', '0.2.2-rc.2', '0.2.2-rc.3', '0.2.2-rc.4', '0.2.2-rc.5']
-const versions = process.argv.slice(2)
-if (!versions.length) versions.push(...supported)
-if (versions.some(version => !supported.includes(version))) throw new Error('请使用指定的 DSH 候选版本')
-if (!process.env.npm_execpath) throw new Error('请通过 npm run test:compat 执行')
-const results = []
-for (const args of [['node_modules/typescript/bin/tsc', '--noEmit'], ['scripts/build.mjs']]) {
-  const result = spawnSync(process.execPath, args, { cwd: root, stdio: 'inherit', windowsHide: true })
-  if (result.error || result.status !== 0) throw new Error('最新版开发依赖下的类型检查或构建失败')
-}
-
-for (const version of versions) {
-  const directory = join(root, '.cache', 'compatibility', version)
-  mkdirSync(directory, { recursive: true })
-  const log = join(directory, 'verification.log')
-  writeFileSync(log, '', 'utf8')
-  console.log(`\nDSH ${version}：准备独立依赖图`)
-  try {
-    const dependencies = Object.fromEntries(Object.entries({ ...pkg.dependencies, ...pkg.devDependencies })
-      .filter(([name]) => !name.startsWith('@deepseek-ai/dsh-'))
-      .map(([name, range]) => [name, lock.packages[`node_modules/${name}`]?.version ?? range]))
-    // 内部辅助包由各版依赖图决定，不在这里钉死。
-    const internal = new Set(['api-session-controller', 'subagent-in-process-driver', 'subagent-spawn-in-process', 'session-persistence', 'util-time', 'ptc-runtime'].map(name => `@deepseek-ai/dsh-${name}`))
-    // rc.1 uses a standalone executor; earlier hosts keep their integrated one.
-    if (version.startsWith('0.2.1-')) internal.add('@deepseek-ai/dsh-tool-executor-native')
-    dependencies['@deepseek-ai/cordis'] = version.startsWith('0.2.1-') ? '4.0.5' : '4.1.0'
-    dependencies['@deepseek-ai/cordis-plugin-loader'] = version.startsWith('0.2.1-') ? '1.0.6' : '1.1.0'
-    let pending = [...new Set([
-      ...Object.keys(pkg.devDependencies).filter(name => name.startsWith('@deepseek-ai/dsh-') && !internal.has(name)),
-      ...pkg.dsh.client.inject,
-    ])]
-    const seen = new Set()
-    const fetchJson = async url => {
-      let last
-      for (let attempt = 1; attempt <= 3; attempt++) {
-        try {
-          const response = await fetch(url, { signal: AbortSignal.timeout(30_000) })
-          if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`)
-          return await response.json()
-        } catch (error) {
-          last = error
-          if (attempt < 3) await new Promise(resolve => setTimeout(resolve, 1000 * attempt))
-        }
-      }
-      throw last
-    }
-    while (pending.length) {
-      const batch = [...new Set(pending)].filter(name => !seen.has(name))
-      pending = []
-      for (const name of batch) seen.add(name)
-      await Promise.all(batch.map(async name => {
-        const manifest = await fetchJson(`https://registry.npmjs.org/${name}/${version}`)
-        dependencies[name] = version
-        for (const dependency of Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies })) {
-          if (dependency.startsWith('@deepseek-ai/dsh-') && !manifest.peerDependenciesMeta?.[dependency]?.optional) pending.push(dependency)
-        }
-      }))
-    }
-    writeFileSync(join(directory, 'package.json'), JSON.stringify({ ...pkg, private: true, dependencies, devDependencies: {}, peerDependencies: {} }, null, 2) + '\n', 'utf8')
-    for (const name of ['src', 'lib', 'locale', 'tests', 'scripts', 'tsconfig.json', 'tsconfig.build.json', 'vitest.config.ts', 'cordis.patch.yml']) cpSync(join(root, name), join(directory, name), { recursive: true })
-    const env = { ...process.env }
-    delete env.DSH_RUNTIME_ROOT
-    delete env.DSH_DESKTOP_RUNTIME_ROOT
-    env.DSH_BTW_BUNDLE = '1'
-    const run = (args) => {
-      const result = spawnSync(process.execPath, args, { cwd: directory, env, encoding: 'utf8', timeout: 180_000, windowsHide: true })
-      writeFileSync(log, `${readFileSync(log, 'utf8')}\n$ node ${args.join(' ')}\n${result.stdout ?? ''}${result.stderr ?? ''}`, 'utf8')
-      if (result.error || result.status !== 0) throw new Error(result.error?.message ?? `${args[0]} 失败；详见 ${log}`)
-    }
-    run([process.env.npm_execpath, 'install', '--no-fund'])
-    for (const name of seen) {
-      const installed = JSON.parse(readFileSync(join(directory, 'node_modules', name, 'package.json'), 'utf8'))
-      if (installed.version !== version) throw new Error(`${name} 误装为 ${installed.version}`)
-    }
-    for (const name of pkg.dsh.client.inject) {
-      if (!seen.has(name)) throw new Error(`客户端清单引用了未验证的宿主包：${name}`)
-    }
-    run(['node_modules/vitest/vitest.mjs', 'run'])
-    run(['scripts/test-loader-compatibility.mjs'])
-    results.push({ version, status: 'passed', hostPackages: seen.size, log })
-    console.log(`DSH ${version}：功能测试通过（${seen.size} 个同版宿主包，开发编译使用最新版）`)
-  } catch (error) {
-    results.push({ version, status: 'failed', error: String(error), log })
-    console.error(`DSH ${version}：${error}`)
-  }
-}
-writeFileSync(join(root, '.cache', 'compatibility', 'results.json'), JSON.stringify(results, null, 2) + '\n', 'utf8')
-if (results.some(result => result.status !== 'passed')) process.exitCode = 1
+const require = createRequire(import.meta.url)
+const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+const version = '0.4.1-alpha.1'
+for (const target of process.argv.slice(2)) assert.equal(target, version, 'Unsupported DSH version')
+const hostPackages = new Set([...pkg.dsh.client.inject, ...Object.keys(pkg.dependencies), ...Object.keys(pkg.peerDependencies)]
+  .filter(name => name.startsWith('@deepseek-ai/dsh-')))
+for (const name of hostPackages) assert.equal(require(name + '/package.json').version, version, name)
+for (const name of pkg.dsh.client.inject) require.resolve(name + '/client')
+const host = await import('../lib/index.js')
+assert.equal(host.name, 'michengai-btw')
+const { TYPERT } = await import('../lib/typert.host.js')
+const { default: remote } = await import(pkg.name + '/remote')
+assert.equal((await import(pkg.name + '/typert')).TYPERT, TYPERT)
+assert.equal(TYPERT.package, pkg.name)
+assert.equal(TYPERT.face, 'host')
+validateTypertManifest(pkg.name, TYPERT)
+assert.equal(remote.package, pkg.name)
+assert.deepEqual(TYPERT.invocations.map(d => d.id), Object.keys(remote.methods).map(key => pkg.name + '#' + key))
+console.log(`DSH ${version}: ${hostPackages.size} packages, ${pkg.dsh.client.inject.length} client entries and both Typert methods passed`)
+await import('./test-loader-compatibility.mjs')

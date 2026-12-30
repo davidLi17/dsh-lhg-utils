@@ -1,4 +1,4 @@
-// Run inside each isolated host graph, against the rebuilt distributable.
+// Exercise the rebuilt distributable through the installed Cordis loader.
 import { readFileSync } from 'node:fs'
 import { resolve, join, dirname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -11,14 +11,16 @@ const implementation = await import(pathToFileURL(join(base, 'lib/index.js')))
 const { Context } = await imp('cordis')
 const { default: Loader } = await imp('cordis-plugin-loader')
 const ctx = new Context()
-const commands = new Map()
+const sidechat = () => ctx.get('sidechat')
 const original = () => []
 const session = { deriveMessages: original, deriveEventMessage: original }
 const tick = async () => { for (let i = 0; i < 16; i++) await new Promise(resolve => setImmediate(resolve)) }
 ctx.provide('sessions', { list: () => [session] })
-ctx.provide('commands', { register: command => { commands.set(command.name, command); return () => commands.delete(command.name) } })
-ctx.provide('subagents', { getProvider: () => undefined })
-ctx.provide('tools', {})
+ctx.provide('sessionProjections', { register: async () => ({}) })
+ctx.provide('sessionController', {})
+ctx.provide('sessionQuery', {})
+ctx.provide('workspaceRegistry', {})
+ctx.provide('systemPrompt', { section() {}, getSectionOrder: () => 0 })
 const warnings = []
 ctx.logger.warn = (...args) => warnings.push(args)
 try {
@@ -31,34 +33,35 @@ try {
   const entry = loader.resolve(id)
   const fiber = entry.fiber
   assert.ok(fiber)
-  // Cordis 4.1 separates raw configuration from the effective volatile references.
+  // Volatile references survive a configuration update.
   const effective = () => fiber.ctx.fiber.effectiveConfig ?? fiber.config
   const ref = effective().btw
   assert.equal(ref.get(), false)
-  assert.equal(commands.size, 0)
+  assert.equal(sidechat(), undefined)
   assert.notEqual(session.deriveMessages, original)
   await entry.update({ config: { btw: true, annotations: false } })
   await tick()
   assert.equal(entry.fiber, fiber)
   assert.equal(effective().btw, ref)
   assert.equal(ref.get(), true)
-  assert.ok(commands.has('btw'))
+  assert.equal(sidechat()?.typertRemote.namespace, 'sidechat')
   assert.equal(session.deriveMessages, original)
+  const warningCount = warnings.length
   await entry.update({ config: { btw: 'invalid', annotations: false } })
   await tick()
   assert.equal(entry.fiber, fiber)
   assert.equal(ref.get(), true)
-  assert.ok(commands.has('btw'))
-  assert.ok(warnings.length > 0, 'The host must diagnose invalid configuration')
+  assert.equal(sidechat()?.typertRemote.namespace, 'sidechat')
+  assert.ok(warnings.length > warningCount, 'The host must diagnose invalid configuration')
   await entry.update({ config: { btw: false, annotations: true } })
   await tick()
   assert.equal(entry.fiber, fiber)
   assert.equal(effective().btw, ref)
   assert.equal(ref.get(), false)
-  assert.equal(commands.size, 0)
+  assert.equal(sidechat(), undefined)
   assert.notEqual(session.deriveMessages, original)
   await ctx.fiber.dispose()
   assert.equal(session.deriveMessages, original)
-  assert.equal(commands.size, 0)
+  assert.equal(sidechat(), undefined)
   console.log(`Real Loader ${manifest('cordis-plugin-loader').version}: volatile updates, invalid-input preservation and disposal passed`)
 } finally { await ctx.fiber.dispose() }

@@ -1,5 +1,9 @@
 # Changelog
 
+## [26.12.31-lhg] - 2026-12-31
+
+- Replace the bubble and subagent sidebar with the official DeepSeek Harness 0.4.1-alpha.1 side conversation. Use `/side` or `/btw` alone. Keep annotations, reasoning shortcuts, appearance and `/recap`. Restart the host after installation and keep the standalone sidechat disabled.
+
 ## [26.12.30-lhg] - 2026-12-30
 
 - Support DSH 0.4.1-alpha.1 and Cordis 4.3.1-alpha.1 alongside existing hosts. Restored /btw drafts use the side-question bubble.

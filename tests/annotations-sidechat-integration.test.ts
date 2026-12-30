@@ -4,11 +4,8 @@ import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
 import { apply } from '../src/annotations/client.jsx'
 import { decodeText } from '../src/annotations/core.js'
-import { SelectionAsk } from '../src/client/SelectionAsk'
-import { BubbleStore } from '../src/client/bubbles'
-import { translate } from '../src/locales'
 
-it('侧聊选区复用三按钮，引用归属父会话且保存后聚焦主输入框', async () => {
+it('侧聊选区支持批注和追加草稿，引用归属父会话且保存后聚焦主输入框', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   Range.prototype.getBoundingClientRect = () => ({ left: 100, top: 150, bottom: 170, right: 250, width: 150, height: 20 } as DOMRect)
@@ -29,7 +26,7 @@ it('侧聊选区复用三按钮，引用归属父会话且保存后聚焦主输�
     if (event === 'slash/input-insert-reference') state.occurrences.push({ ...value.reference, offset: 0, length: 1 })
     return true
   } }, session: { projections: { faceOf: () => ({ getSnapshot: () => ({}), subscribe }) } } }
-  const entry = { options: { key: 'assistant-step', priority: 0 }, component: () => React.createElement('p', null, '用于批注与旁问的原文') }
+  const entry = { options: { key: 'assistant-step', priority: 0 }, component: () => React.createElement('p', null, '用于批注的原文') }
   let decorator: any
   const appendSidechatDraft = vi.fn()
   const unregister = vi.fn()
@@ -39,22 +36,12 @@ it('侧聊选区复用三按钮，引用归属父会话且保存后聚焦主输�
     uiConversation: { binding: () => ({ target: () => ({ getSnapshot: () => ({ nodes: new Map() }), subscribe }) }) },
     inputTriggers: { registerSource: (value: any) => { source = value; return () => {} } },
     slots: { entries: (name: string) => name === 'conversation.chat.node' ? [entry] : [], inject: (_name: string, fn: () => void) => fn(), register: () => () => {} } }
-  const run = vi.fn(async () => ({ kind: 'success' as const, text: '旁问回答' }))
-  const store = new BubbleStore({ run, close: async () => ({ kind: 'success', text: '' }) })
-  const t = translate()
-  let btwEnabled = true
-  const btwListeners = new Set<() => void>()
-  const setBtwEnabled = async (value: boolean) => {
-    await act(async () => { btwEnabled = value; for (const listener of btwListeners) listener() })
-  }
-  apply(ctx, { store, t, isSubagent: () => false, getSnapshot: () => btwEnabled,
-    subscribe: (listener: () => void) => { btwListeners.add(listener); return () => btwListeners.delete(listener) } })
+  apply(ctx)
   const scope = document.createElement('div'); scope.style.overflowY = 'auto'; Object.defineProperty(scope, 'scrollHeight', { value: 1000 }); document.body.append(scope)
   const root = createRoot(scope)
   try {
     await act(async () => root.render(React.createElement(React.Fragment, null,
-      React.createElement(decorator, { parentSessionId: 's1', threadId: 'child1', seq: 42 }, React.createElement('p', null, '用于批注与旁问的原文'), React.createElement('a', { href: 'https://dsh-annotations.invalid/1', title: 'sidechat own link', target: '_blank' }, '1')),
-      React.createElement(SelectionAsk, { store, t, sessionId: 's1' }))))
+      React.createElement(decorator, { parentSessionId: 's1', threadId: 'child1', seq: 42 }, React.createElement('p', null, '用于批注的原文'), React.createElement('a', { href: 'https://dsh-annotations.invalid/1', title: 'sidechat own link', target: '_blank' }, '1')))))
     const select = async () => {
       const p = scope.querySelector('p')!
       const range = document.createRange(); range.selectNodeContents(p)
@@ -71,12 +58,10 @@ it('侧聊选区复用三按钮，引用归属父会话且保存后聚焦主输�
     expect(citation.hasAttribute('data-dca-ui')).toBe(false)
     await select()
     expect(document.querySelectorAll('.dca-menu')).toHaveLength(1)
-    expect(document.querySelectorAll('.btw-selection-menu')).toHaveLength(0)
-    expect(document.querySelector('.dca-menu')!.textContent).toBe('添加到对话旁问加入到侧边对话')
+    expect(document.querySelector('.dca-menu')!.textContent).toBe('添加到对话加入到侧边对话')
     expect(scope.querySelector('[data-chat-flow-kind],[data-conversation-scroll]')).toBeNull()
-    await act(async () => (document.querySelectorAll('.dca-menu button')[2] as HTMLButtonElement).click())
-    expect(appendSidechatDraft).toHaveBeenCalledWith({ sessionId: 's1', text: '用于批注与旁问的原文', requestId: expect.any(String) })
-    expect(run).not.toHaveBeenCalled()
+    await act(async () => (document.querySelectorAll('.dca-menu button')[1] as HTMLButtonElement).click())
+    expect(appendSidechatDraft).toHaveBeenCalledWith({ sessionId: 's1', text: '用于批注的原文', requestId: expect.any(String) })
     await select()
     await act(async () => (document.querySelector('.dca-menu button') as HTMLButtonElement).click())
     const editor = document.querySelector('.dca-editor textarea') as HTMLTextAreaElement
@@ -92,39 +77,21 @@ it('侧聊选区复用三按钮，引用归属父会话且保存后聚焦主输�
     expect(document.querySelector('.dca-editor')).toBeNull()
     expect(state.draft).toBe('已有主对话草稿')
     expect(state.occurrences).toEqual([occurrence])
-    expect(run).not.toHaveBeenCalled()
     let encoded = ''
     await act(async () => { encoded = await source.codec.serialize(state.occurrences[0].ref, new AbortController().signal) })
     const note = decodeText(encoded).payloads[0].annotations[0]
     expect(note.nodeKey).toBe(JSON.stringify(['sidechat', 'child1', 42]))
-    expect(note.quote).toBe('用于批注与旁问的原文')
+    expect(note.quote).toBe('用于批注的原文')
     expect(note.comment).toBe('我的评论')
     await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
     await act(async () => window.dispatchEvent(new CustomEvent('dca:locate', { detail: { sessionId: 's1', note: { ...note, status: 'sent' } } })))
     expect(window.getSelection()!.toString()).toBe(note.quote)
-    await select()
-    await act(async () => (document.querySelectorAll('.dca-menu button')[1] as HTMLButtonElement).click())
-    window.getSelection()!.removeAllRanges()
-    expect(document.querySelector('.btw-reference blockquote')!.textContent).toBe(note.quote)
-    await setBtwEnabled(false)
-    expect(document.querySelector('.btw-selection-modal')).toBeNull()
-    await setBtwEnabled(true)
-    expect(document.querySelector('.btw-selection-modal')).toBeNull()
-    expect(run).not.toHaveBeenCalled()
-    await select()
-    await act(async () => (document.querySelectorAll('.dca-menu button')[1] as HTMLButtonElement).click())
-    window.getSelection()!.removeAllRanges()
-    expect(document.querySelector('.btw-reference blockquote')!.textContent).toBe(note.quote)
-    const explain = [...document.querySelectorAll('button')].find(b => b.textContent === t('selection.explain'))!
-    await act(async () => explain.click())
-    expect(run).toHaveBeenCalledWith('s1', expect.any(String), t('selection.explain'), expect.any(AbortSignal), note.quote)
-    expect(document.querySelector('.btw-selection-modal')).toBeNull()
     await select()
     await act(async () => root.render(React.createElement('p', null, 'hidden source')))
     expect(document.querySelector('.dca-menu')).toBeNull()
     expect(document.querySelector('[data-dca-node-key]')).toBeNull()
   } finally {
     await act(async () => root.unmount()); scope.remove(); composer.remove()
-    await act(async () => { cleanups.reverse().forEach(fn => fn()); await store.dispose() }); vi.unstubAllGlobals()
+    await act(async () => { cleanups.reverse().forEach(fn => fn()) }); vi.unstubAllGlobals()
   }
 })

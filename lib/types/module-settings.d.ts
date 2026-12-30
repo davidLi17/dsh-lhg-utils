@@ -1,4 +1,4 @@
-import type { Context } from '@deepseek-ai/cordis';
+import type { Context, Plugin } from '@deepseek-ai/cordis';
 declare module '@deepseek-ai/cordis' {
     interface Events {
         'loader/volatile-update'(paths: readonly (readonly string[])[]): void;
@@ -12,6 +12,6 @@ export declare const DEFAULT_MODULE_SETTINGS: ModuleSettings;
 /** Accept plain wire settings and the Host's live schema references. */
 export declare function moduleSettings(value: unknown): ModuleSettings;
 /** Each feature has its own Cordis owner, so disabling one releases only its effects. */
-export declare function moduleLifecycle(ctx: Context, mounts: Partial<Record<ModuleKey, (scope: Context) => void>>): {
+export declare function moduleLifecycle(ctx: Context, mounts: Partial<Record<ModuleKey, Plugin>>): {
     update: (settings: ModuleSettings) => Promise<void>;
 };

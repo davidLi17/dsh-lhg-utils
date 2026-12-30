@@ -3,7 +3,8 @@
 // @ts-nocheck
 import * as cordis from '@deepseek-ai/cordis'
 import * as store from '@deepseek-ai/dsh-client-store'
-import { observeComposition, modalSelector } from 'host-composition-slice'
+import { observeComposition } from '@deepseek-ai/dsh-client-ui-primitives/src/client/keyboard-composition.ts'
+import { modalSelector } from '@deepseek-ai/dsh-client-ui-primitives/src/client/useModalLayer.ts'
 import {
   createEditor, $getRoot, $createParagraphNode, $createTextNode,
   KEY_ARROW_UP_COMMAND, KEY_ARROW_DOWN_COMMAND, COMMAND_PRIORITY_CRITICAL,
@@ -15,7 +16,7 @@ import { EffortController } from '../../src/client/effort-controller'
 const modules = {
   '@deepseek-ai/cordis': cordis,
   '@deepseek-ai/dsh-client-store': store,
-  '@deepseek-ai/dsh-client-ui-primitives': { observeComposition, modalSelector },
+  '@deepseek-ai/dsh-client-ui-primitives/client': { observeComposition, modalSelector },
 }
 window.__ModuleLoader__ = {
   load({ id, factory }) { modules[id] = factory(dependency => modules[dependency]) },
@@ -23,7 +24,7 @@ window.__ModuleLoader__ = {
 window.setup = () => {
   const ctx = new cordis.Context()
   ctx.provide('locale', { subscribe: () => () => {} })
-  const service = new modules['@deepseek-ai/dsh-client-shortcuts'](ctx)
+  const service = new modules['@deepseek-ai/dsh-client-shortcuts'](ctx, { stopSequenceMs: { get: () => undefined } })
   const root = document.querySelector('[data-composer-input]')
   const editor = createEditor({ namespace: 'dsh-composer', onError: error => { throw error } })
   registerPlainText(editor)

@@ -17,15 +17,15 @@ it('package, lock, Cordis patch and release archive use the renamed package', ()
   assert.ok(read('.github/workflows/publish.yml').includes('artifacts/davidli-dsh-lhg-btw-$($package.version).tgz'))
 })
 
-it('retains persisted settings, side-question identity and author notices', () => {
+it('retains persisted settings, official sidechat records and author notices', () => {
   assert.ok(read('src/module-settings.ts').includes("export const SETTINGS_NAMESPACE = 'michengai-btw'"))
   assert.ok(read('src/index.ts').includes("export const name = 'michengai-btw'"))
-  assert.ok(read('src/server/side-delivery.ts').includes("const CHILD_RECORD = 'plugin:michengai-btw/child'"))
+  assert.ok(read('src/sidechat/projection.ts').includes("'plugin:client-ui-sidechat/forked'"))
   const pkg = JSON.parse(read('package.json'))
   assert.ok(pkg.contributors.some(author => author.url === 'https://github.com/MichengAI/dsh-btw'))
   assert.equal(pkg.license, 'Apache-2.0')
   assert.ok(read('ANNOTATIONS-LICENSE').includes('deepseekharness-plugin contributors'))
-  assert.ok(read('VOICE-LICENSE').includes('MIT License'))
+  assert.ok(read('SIDECHAT-LICENSE').includes('MIT License'))
 })
 
 it('annotation storage and protocol retain their existing namespace', () => {
@@ -35,14 +35,12 @@ it('annotation storage and protocol retain their existing namespace', () => {
 
 it('restricts DSH and prerelease Cordis peers to verified hosts', () => {
   const pkg = JSON.parse(read('package.json'))
-  const supported = ['0.2.1-rc.1', '0.2.1-rc.2', '0.2.1-rc.3', '0.2.1-rc.5', '0.2.2-rc.1', '0.2.2-rc.2', '0.2.2-rc.3', '0.2.2-rc.4', '0.2.2-rc.5']
+  const supported = ['0.4.1-alpha.1']
   // Without engines.dsh, native DSH admission evaluates these peer ranges.
   assert.equal(pkg.engines.dsh, undefined)
   for (const [name, range] of Object.entries(pkg.peerDependencies)) {
-    if (name.startsWith('@deepseek-ai/dsh-')) assert.deepEqual(range.split(' || '), [...supported, '0.3.0-rc.2', '0.3.0-rc.3', '0.3.0-rc.4', '0.3.0-rc.5', '0.4.1-alpha.1'], name)
+    if (name.startsWith('@deepseek-ai/dsh-')) assert.deepEqual(range.split(' || '), supported, name)
   }
-  assert.equal(pkg.peerDependencies['@deepseek-ai/cordis'], '^4.0.2 || 4.3.1-alpha.1')
+  assert.equal(pkg.peerDependencies['@deepseek-ai/cordis'], '~4.3.1-alpha.1')
   assert.deepEqual(JSON.parse(read('package-lock.json')).packages[''].peerDependencies, pkg.peerDependencies)
-  // Legacy fixture packages are independently installable; RC.2 uses a different host composition.
-  assert.ok(read('scripts/test-compatibility.mjs').includes(`const supported = ${JSON.stringify(supported).replaceAll('"', "'").replaceAll(',', ', ')}`))
 })

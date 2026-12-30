@@ -1,2 +1,2 @@
-export function apply(ctx: any, btw: any): void;
+export function apply(ctx: any): void;
 export const inject: string[];

@@ -6,7 +6,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import {
   Button, Menu, Tooltip,
   IconLightOutlineMedium, IconDarkOutlineMedium, IconFollowsystemOutlineMedium,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { NS, type BtwTranslate } from '../locales'
 
 const choices = [

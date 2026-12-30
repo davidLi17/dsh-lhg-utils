@@ -4,7 +4,7 @@ import { defineConfig } from 'vitest/config'
 export default defineConfig({
   resolve: {
     alias: {
-      '@deepseek-ai/dsh-client-ui-primitives': path.resolve(__dirname, 'tests/mock-primitives.tsx'),
+      '@deepseek-ai/dsh-client-ui-primitives/client': path.resolve(__dirname, 'tests/mock-primitives.tsx'),
     },
   },
   test: {

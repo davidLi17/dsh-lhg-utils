@@ -107,7 +107,7 @@ it('shares the real host theme runtime: persisted choice, external adoption and 
   runInNewContext(readFileSync(require.resolve('@deepseek-ai/dsh-client-ui-theme/client'), 'utf8'), {
     matchMedia: () => media,
     window: { __ModuleLoader__: { load: (entry: { factory: (require: (id: string) => unknown) => { ThemeRuntime: typeof ThemeRuntime } }) => {
-      ThemeRuntime = entry.factory(id => id.startsWith('react') ? require(id) : {}).ThemeRuntime
+      ThemeRuntime = entry.factory(id => id.endsWith('primitives/client') ? {} : require(id)).ThemeRuntime
     } } },
   })
   const ctx = new Context()

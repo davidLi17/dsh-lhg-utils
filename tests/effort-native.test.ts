@@ -2,11 +2,10 @@
  * Real installed ShortcutsService + real Lexical DOM bubbling integration.
  * This is not full Desktop/Web acceptance: directory/RPC and local menu ownership
  * are fixtures, and jsdom has no browser-native selection/layout implementation.
- * The host composition guard is extracted verbatim to avoid importing unrelated
+ * The host composition guard is imported directly to avoid importing unrelated
  * UI rendering packages. No shortcut dispatcher or Lexical implementation is mocked.
  */
 import { expect, it } from 'vitest'
-import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -15,16 +14,8 @@ import { JSDOM } from 'jsdom'
 
 it('routes through installed host service after real Lexical, preserves editor state, and disposes cleanly', async () => {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-  const primitives = await readFile(path.join(root, 'node_modules/@deepseek-ai/dsh-client-ui-primitives/lib/index.js'), 'utf8')
-  const start = primitives.indexOf('function observeComposition(document)')
-  const end = primitives.indexOf('//#endregion', start)
-  const modal = primitives.match(/^const modalSelector = .+;$/m)?.[0]
-  assert(start !== -1 && end !== -1 && modal, 'Host composition export layout changed; review extraction')
   const built = await build({ entryPoints: [path.join(root, 'tests/fixtures/effort-native-browser.ts')], bundle: true,
-    write: false, platform: 'browser', plugins: [{ name: 'real-host-composition', setup(builder) {
-      builder.onResolve({ filter: /^host-composition-slice$/ }, () => ({ path: 'composition', namespace: 'host-slice' }))
-      builder.onLoad({ filter: /.*/, namespace: 'host-slice' }, () => ({ contents: primitives.slice(start, end) + modal + '\nexport { observeComposition, modalSelector };', loader: 'js' }))
-    } }] })
+    write: false, platform: 'browser' })
   const dom = new JSDOM('<section data-conversation-session="test"><div data-composer-input contenteditable="true" tabindex="0"></div></section><textarea id="other"></textarea>', { url: 'http://localhost', runScripts: 'dangerously', pretendToBeVisual: true })
   // Geometry is only supplied for Lexical scroll bookkeeping, not tested as layout.
   const range = dom.window.Range.prototype as Range & { getBoundingClientRect(): DOMRect }

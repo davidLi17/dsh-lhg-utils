@@ -3,17 +3,39 @@
     "target": "ES2023",
     "module": "ESNext",
     "moduleResolution": "Bundler",
-    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "lib": [
+      "ES2023",
+      "DOM",
+      "DOM.Iterable"
+    ],
     "strict": true,
     "allowJs": true,
     "noUncheckedIndexedAccess": true,
     "skipLibCheck": true,
     "esModuleInterop": true,
-    "jsx": "react",
-    "types": ["node"],
+    "jsx": "react-jsx",
+    "types": [
+      "node"
+    ],
     "declaration": true,
     "emitDeclarationOnly": true,
-    "outDir": "lib/types"
+    "outDir": "lib/types",
+    "allowImportingTsExtensions": true,
+    "rootDir": ".",
+    "paths": {
+      "@davidli/dsh-lhg-btw/types": [
+        "./src/sidechat/types.ts"
+      ]
+    }
   },
-  "include": ["src", "tests"]
+  "include": [
+    "src/client",
+    "src/sidechat/client",
+    "src/sidechat/css-modules.d.ts",
+    "tests"
+  ],
+  "exclude": [
+    "tests/sidechat-host.test.ts",
+    "tests/module-settings.test.ts"
+  ]
 }

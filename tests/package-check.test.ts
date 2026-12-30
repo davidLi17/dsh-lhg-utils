@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 
 it('package gate requires all third-party licenses and excludes secret files', () => {
   const directory = mkdtempSync(join(tmpdir(), 'lhg-package-'))
-  const files = ['lib/index.js', 'lib/client.js', 'lib/types/index.d.ts', 'cordis.patch.yml', 'README.md', 'README.zh-CN.md', 'CHANGELOG.md', 'CHANGELOG.zh-CN.md', 'locale/en.json', 'locale/zh.json', 'LICENSE', 'ANNOTATIONS-LICENSE', 'VOICE-LICENSE']
+  const files = ['lib/index.js', 'lib/client.js', 'lib/typert.host.js', 'lib/typert.remote-client.js', 'lib/typert.host.d.ts', 'lib/typert.remote-client.d.ts', 'lib/types/sidechat/types.d.ts', 'lib/types/index.d.ts', 'cordis.patch.yml', 'README.md', 'README.zh-CN.md', 'CHANGELOG.md', 'CHANGELOG.zh-CN.md', 'locale/en.json', 'locale/zh.json', 'LICENSE', 'ANNOTATIONS-LICENSE', 'SIDECHAT-LICENSE']
   const check = () => {
     const archive = join(directory, 'test.tgz')
     execFileSync('tar', ['-czf', archive, '-C', directory, ...[...files, '.env'].map(file => `package/${file}`).filter(file => existsSync(join(directory, file)))])
@@ -19,9 +19,9 @@ it('package gate requires all third-party licenses and excludes secret files', (
     rmSync(join(directory, 'package/ANNOTATIONS-LICENSE'))
     expect(check().status).not.toBe(0)
     writeFileSync(join(directory, 'package/ANNOTATIONS-LICENSE'), '')
-    rmSync(join(directory, 'package/VOICE-LICENSE'))
+    rmSync(join(directory, 'package/SIDECHAT-LICENSE'))
     expect(check().status).not.toBe(0)
-    writeFileSync(join(directory, 'package/VOICE-LICENSE'), '')
+    writeFileSync(join(directory, 'package/SIDECHAT-LICENSE'), '')
     writeFileSync(join(directory, 'package/.env'), 'example=not-a-secret')
     expect(check().status).not.toBe(0)
   } finally { rmSync(directory, { recursive: true, force: true }) }

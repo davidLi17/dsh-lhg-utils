@@ -4,11 +4,8 @@ import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
 import { apply } from '../src/annotations/client.jsx'
 import { decodeText } from '../src/annotations/core.js'
-import { SelectionAsk } from '../src/client/SelectionAsk'
-import { BubbleStore } from '../src/client/bubbles'
-import { translate } from '../src/locales'
 
-it.each(['button', 'enter'])('批注通过 %s 保存后聚焦主输入框，保留草稿、引用和旁问功能', async method => {
+it.each(['button', 'enter'])('批注通过 %s 保存后聚焦主输入框，保留草稿和引用', async method => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   Range.prototype.getBoundingClientRect = () => ({ left: 100, top: 150, bottom: 170, right: 250, width: 150, height: 20 } as DOMRect)
@@ -29,28 +26,18 @@ it.each(['button', 'enter'])('批注通过 %s 保存后聚焦主输入框，保�
     if (event === 'slash/input-insert-reference') state.occurrences.push({ ...value.reference, offset: 0, length: 1 })
     return true
   } }, session: { projections: { faceOf: () => ({ getSnapshot: () => ({}), subscribe }) } } }
-  const entry = { options: { key: 'assistant-step', priority: 0 }, component: () => React.createElement('p', null, '用于批注与旁问的原文') }
+  const entry = { options: { key: 'assistant-step', priority: 0 }, component: () => React.createElement('p', null, '用于批注的原文') }
   const ctx = { effect, on: () => () => {}, sessions: { binding: () => binding },
     conversation: { input: { for: () => ({ state: { getSnapshot: () => state, subscribe }, focus }) } },
     uiConversation: { binding: () => ({ target: () => ({ getSnapshot: () => ({ nodes: new Map() }), subscribe }) }) },
     inputTriggers: { registerSource: (value: any) => { source = value; return () => {} } },
     slots: { entries: (name: string) => name === 'conversation.chat.node' ? [entry] : [], inject: (_name: string, fn: () => void) => fn(), register: () => () => {} } }
-  const run = vi.fn(async () => ({ kind: 'success' as const, text: '旁问回答' }))
-  const store = new BubbleStore({ run, close: async () => ({ kind: 'success', text: '' }) })
-  const t = translate()
-  let btwEnabled = true
-  const btwListeners = new Set<() => void>()
-  const setBtwEnabled = async (value: boolean) => {
-    await act(async () => { btwEnabled = value; for (const listener of btwListeners) listener() })
-  }
-  apply(ctx, { store, t, isSubagent: () => false, getSnapshot: () => btwEnabled,
-    subscribe: (listener: () => void) => { btwListeners.add(listener); return () => btwListeners.delete(listener) } })
+  apply(ctx)
   const scope = document.createElement('div'); scope.dataset.conversationScroll = ''; document.body.append(scope)
   const root = createRoot(scope)
   try {
     await act(async () => root.render(React.createElement(React.Fragment, null,
-      React.createElement(entry.component as any, { node: { key: 'a1' }, sessionId: 's1' }),
-      React.createElement(SelectionAsk, { store, t, sessionId: 's1' }))))
+      React.createElement(entry.component as any, { node: { key: 'a1' }, sessionId: 's1' }))))
     const select = async () => {
       const p = scope.querySelector('p')!
       const range = document.createRange(); range.selectNodeContents(p)
@@ -63,8 +50,7 @@ it.each(['button', 'enter'])('批注通过 %s 保存后聚焦主输入框，保�
     }
     await select()
     expect(document.querySelectorAll('.dca-menu')).toHaveLength(1)
-    expect(document.querySelectorAll('.btw-selection-menu')).toHaveLength(0)
-    expect(document.querySelector('.dca-menu')!.textContent).toBe('添加到对话旁问')
+    expect(document.querySelector('.dca-menu')!.textContent).toBe('添加到对话')
     await act(async () => (document.querySelector('.dca-menu button') as HTMLButtonElement).click())
     const editor = document.querySelector('.dca-editor textarea') as HTMLTextAreaElement
     expect(editor).not.toBeNull()
@@ -87,38 +73,21 @@ it.each(['button', 'enter'])('批注通过 %s 保存后聚焦主输入框，保�
     expect(document.querySelector('.dca-editor')).toBeNull()
     expect(state.draft).toBe('已有主对话草稿')
     expect(state.occurrences).toEqual([occurrence])
-    expect(run).not.toHaveBeenCalled()
-    const encoded = await source.codec.serialize(state.occurrences[0].ref, new AbortController().signal)
+    let encoded!: string
+    await act(async () => { encoded = await source.codec.serialize(state.occurrences[0].ref, new AbortController().signal) })
     const note = decodeText(encoded).payloads[0].annotations[0]
-    expect(note.quote).toBe('用于批注与旁问的原文')
+    expect(note.quote).toBe('用于批注的原文')
     expect(note.comment).toBe('我的评论')
     await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
     await act(async () => window.dispatchEvent(new CustomEvent('dca:locate', { detail: { sessionId: 's1', note: { ...note, status: 'sent' } } })))
     expect(window.getSelection()!.toString()).toBe(note.quote)
-    await select()
-    await act(async () => (document.querySelectorAll('.dca-menu button')[1] as HTMLButtonElement).click())
-    window.getSelection()!.removeAllRanges()
-    expect(document.querySelector('.btw-reference blockquote')!.textContent).toBe(note.quote)
-    await setBtwEnabled(false)
-    expect(document.querySelector('.btw-selection-modal')).toBeNull()
-    await setBtwEnabled(true)
-    expect(document.querySelector('.btw-selection-modal')).toBeNull()
-    expect(run).not.toHaveBeenCalled()
-    await select()
-    await act(async () => (document.querySelectorAll('.dca-menu button')[1] as HTMLButtonElement).click())
-    window.getSelection()!.removeAllRanges()
-    expect(document.querySelector('.btw-reference blockquote')!.textContent).toBe(note.quote)
-    const explain = [...document.querySelectorAll('button')].find(b => b.textContent === t('selection.explain'))!
-    await act(async () => explain.click())
-    expect(run).toHaveBeenCalledWith('s1', expect.any(String), t('selection.explain'), expect.any(AbortSignal), note.quote)
-    expect(document.querySelector('.btw-selection-modal')).toBeNull()
   } finally {
     await act(async () => root.unmount()); scope.remove(); composer.remove()
-    cleanups.reverse().forEach(fn => fn()); await store.dispose(); vi.unstubAllGlobals()
+    cleanups.reverse().forEach(fn => fn()); vi.unstubAllGlobals()
   }
 })
 
-it('回复内批注链接悬停预览、点击回跳，不导航外网或启动旁问', async () => {
+it('回复内批注链接悬停预览、点击回跳，不导航外网', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   vi.stubGlobal('matchMedia', () => ({ matches: true }))
@@ -148,8 +117,7 @@ it('回复内批注链接悬停预览、点击回跳，不导航外网或启动�
     uiConversation: { binding: () => ({ target: () => ({ getSnapshot: () => ({ nodes }), subscribe }) }) },
     inputTriggers: { registerSource: () => () => {} },
     slots: { entries: (name: string) => name === 'conversation.chat.node' ? [entry] : [], inject: (_: string, fn: () => void) => fn(), register: () => () => {} } }
-  const run = vi.fn(), btw = { t: translate(), store: new BubbleStore({ run, close: async () => ({ kind: 'success', text: '' }) }), isSubagent: () => false }
-  apply(ctx, btw)
+  apply(ctx)
   const mount = document.createElement('div'); mount.dataset.conversationScroll = ''; document.body.append(mount); const root = createRoot(mount)
   try {
     await act(async () => root.render(React.createElement(React.Fragment, null,
@@ -167,14 +135,13 @@ it('回复内批注链接悬停预览、点击回跳，不导航外网或启动�
     expect(window.getSelection()!.toString()).toBe('引用原文')
     expect(document.querySelector('.dca-citation-preview')).toBeNull()
     expect(state.draft).toBe('主对话草稿')
-    expect(run).not.toHaveBeenCalled()
   } finally {
     await act(async () => root.unmount()); mount.remove(); effects.reverse().forEach(fn => fn())
-    await btw.store.dispose(); localStorage.clear(); vi.unstubAllGlobals()
+    localStorage.clear(); vi.unstubAllGlobals()
   }
 })
 
-it('第三入口可选联动侧聊，连续追加且不触发旁问或主输入框回焦', async () => {
+it('批注入口可选联动侧聊，连续追加且不触发主输入框回焦', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   Range.prototype.getBoundingClientRect = () => ({ left: 100, top: 150, bottom: 170, right: 250, width: 150, height: 20 } as DOMRect)
@@ -195,7 +162,7 @@ it('第三入口可选联动侧聊，连续追加且不触发旁问或主输入�
     if (event === 'slash/input-insert-reference') state.occurrences.push({ ...value.reference, offset: 0, length: 1 })
     return true
   } }, session: { projections: { faceOf: () => ({ getSnapshot: () => ({}), subscribe }) } } }
-  const entry = { options: { key: 'assistant-step', priority: 0 }, component: () => React.createElement('p', null, '用于批注与旁问的原文') }
+  const entry = { options: { key: 'assistant-step', priority: 0 }, component: () => React.createElement('p', null, '用于批注的原文') }
   const sideInput = document.createElement('textarea'); sideInput.value = '已有侧聊草稿'; document.body.append(sideInput)
   const appendSidechatDraft = vi.fn(({ text }: { text: string }) => { sideInput.value += '\n\n' + text; sideInput.focus(); sideInput.setSelectionRange(sideInput.value.length, sideInput.value.length) })
   let connect: (scope: any) => void = () => {}
@@ -204,22 +171,12 @@ it('第三入口可选联动侧聊，连续追加且不触发旁问或主输入�
     uiConversation: { binding: () => ({ target: () => ({ getSnapshot: () => ({ nodes: new Map() }), subscribe }) }) },
     inputTriggers: { registerSource: (value: any) => { source = value; return () => {} } },
     slots: { entries: (name: string) => name === 'conversation.chat.node' ? [entry] : [], inject: (_name: string, fn: () => void) => fn(), register: () => () => {} } }
-  const run = vi.fn(async () => ({ kind: 'success' as const, text: '旁问回答' }))
-  const store = new BubbleStore({ run, close: async () => ({ kind: 'success', text: '' }) })
-  const t = translate()
-  let btwEnabled = true
-  const btwListeners = new Set<() => void>()
-  const setBtwEnabled = async (value: boolean) => {
-    await act(async () => { btwEnabled = value; for (const listener of btwListeners) listener() })
-  }
-  apply(ctx, { store, t, isSubagent: () => false, getSnapshot: () => btwEnabled,
-    subscribe: (listener: () => void) => { btwListeners.add(listener); return () => btwListeners.delete(listener) } })
+  apply(ctx)
   const scope = document.createElement('div'); scope.dataset.conversationScroll = ''; document.body.append(scope)
   const root = createRoot(scope)
   try {
     await act(async () => root.render(React.createElement(React.Fragment, null,
-      React.createElement(entry.component as any, { node: { key: 'a1' }, sessionId: 's1' }),
-      React.createElement(SelectionAsk, { store, t, sessionId: 's1' }))))
+      React.createElement(entry.component as any, { node: { key: 'a1' }, sessionId: 's1' }))))
     const select = async () => {
       const p = scope.querySelector('p')!
       const range = document.createRange(); range.selectNodeContents(p)
@@ -231,13 +188,13 @@ it('第三入口可选联动侧聊，连续追加且不触发旁问或主输入�
       })
     }
     await select()
-    expect(document.querySelector('.dca-menu')!.textContent).toBe('添加到对话旁问')
+    expect(document.querySelector('.dca-menu')!.textContent).toBe('添加到对话')
     // Older Sidebar version must not expose an action it cannot fulfill.
     await act(async () => connect({ get: () => ({}), effect }))
-    expect(document.querySelector('.dca-menu')!.textContent).toBe('添加到对话旁问')
+    expect(document.querySelector('.dca-menu')!.textContent).toBe('添加到对话')
     const releases: (() => void)[] = []
     await act(async () => connect({ get: () => ({ appendSidechatDraft }), effect: (fn: () => () => void) => releases.push(fn()) }))
-    expect(document.querySelector('.dca-menu')!.textContent).toBe('添加到对话旁问加入到侧边对话')
+    expect(document.querySelector('.dca-menu')!.textContent).toBe('添加到对话加入到侧边对话')
     for (let i = 0; i < 2; i++) {
       await select()
       await act(async () => ([...document.querySelectorAll('.dca-menu button')].find(b => b.textContent === '加入到侧边对话') as HTMLButtonElement).click())
@@ -245,13 +202,11 @@ it('第三入口可选联动侧聊，连续追加且不触发旁问或主输入�
       expect(sideInput.selectionStart).toBe(sideInput.value.length)
     }
     expect(appendSidechatDraft).toHaveBeenCalledTimes(2)
-    expect(appendSidechatDraft).toHaveBeenLastCalledWith({ sessionId: 's1', text: '用于批注与旁问的原文', requestId: expect.any(String) })
-    expect(sideInput.value).toBe('已有侧聊草稿\n\n用于批注与旁问的原文\n\n用于批注与旁问的原文')
+    expect(appendSidechatDraft).toHaveBeenLastCalledWith({ sessionId: 's1', text: '用于批注的原文', requestId: expect.any(String) })
+    expect(sideInput.value).toBe('已有侧聊草稿\n\n用于批注的原文\n\n用于批注的原文')
     expect(focus).not.toHaveBeenCalled()
-    expect(run).not.toHaveBeenCalled()
     expect(state.draft).toBe('已有主对话草稿')
     expect(state.occurrences).toEqual([])
-    await setBtwEnabled(false)
     await select()
     expect(document.querySelector('.dca-menu')!.textContent).toBe('添加到对话加入到侧边对话')
     // A rejected append is visible and must not redirect focus to main input.
@@ -264,6 +219,6 @@ it('第三入口可选联动侧聊，连续追加且不触发旁问或主输入�
     expect(document.querySelector('.dca-menu')!.textContent).toBe('添加到对话')
   } finally {
     await act(async () => root.unmount()); scope.remove(); composer.remove(); sideInput.remove()
-    cleanups.reverse().forEach(fn => fn()); await store.dispose(); vi.unstubAllGlobals()
+    cleanups.reverse().forEach(fn => fn()); vi.unstubAllGlobals()
   }
 })

@@ -21,7 +21,7 @@ export function Modal({
   return (
     <dialog
       open
-      className={`dsh-modal-mock btw-selection-dialog ${className ?? ''}`}
+      className={`dsh-modal-mock ${className ?? ''}`}
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -86,3 +86,5 @@ export function Tooltip({ children, label }: { children: ReactElement; label: st
 export function IconLightOutlineMedium(): ReactElement { return <svg data-icon="light" /> }
 export function IconDarkOutlineMedium(): ReactElement { return <svg data-icon="dark" /> }
 export function IconFollowsystemOutlineMedium(): ReactElement { return <svg data-icon="system" /> }
+
+export function IconQueueOutlineRegular(): ReactElement { return <svg /> }

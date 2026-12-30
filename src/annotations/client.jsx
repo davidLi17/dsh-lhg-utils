@@ -1,4 +1,3 @@
-import { SelectionAsk } from '../client/SelectionAsk';
 import React, { useState, useMemo, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { createRuntime } from './runtime.js';
@@ -91,15 +90,12 @@ function AnnotationList({ notes, face, anchor, close, edit, editable = true, hov
   </Float>;
 }
 
-function Assistant({ inner: Inner, dca: face, btw, sidechat, citations = true, ...props }) {
+function Assistant({ inner: Inner, dca: face, sidechat, citations = true, ...props }) {
   const sidebar = snapshot(sidechat);
   const [sidechatError, setSidechatError] = useState(null);
-  const btwEnabled = useSyncExternalStore(btw.subscribe ?? (() => () => {}), btw.getSnapshot ?? (() => true));
   const root = useRef(null), source = useRef(null);
   const view = snapshot(face.store);
   const [selection, setSelection] = useState(null), [open, setOpen] = useState(null), [layout, setLayout] = useState([]);
-  const [btwReference, setBtwReference] = useState(null);
-  useEffect(() => { if (!btwEnabled) setBtwReference(null); }, [btwEnabled]);
   const citationPopup = useHoverCard(), citationTimer = useRef(null);
   const [citationTarget, setCitationTarget] = useState(null);
   useEffect(() => () => clearTimeout(citationTimer.current), []);
@@ -243,7 +239,6 @@ function Assistant({ inner: Inner, dca: face, btw, sidechat, citations = true, .
     </div>
     {selection && !open && <Float anchor={anchor} align="center" className="dca-menu" onDismiss={close}>
       <button onClick={() => { const note = face.add(selection.selector); if (note) { setOpen({ note, compact: true }); window.getSelection()?.removeAllRanges(); } }}>添加到对话</button>
-      {btwEnabled && !btw.isSubagent(face.sessionId) && <button onClick={() => { setBtwReference(selection.selector.quote); close(); }}>{btw.t('selection.btw')}</button>}
       {sidebar && <button onClick={async () => {
         const text = selection.selector.quote;
         close(); setSidechatError(null);
@@ -252,7 +247,6 @@ function Assistant({ inner: Inner, dca: face, btw, sidechat, citations = true, .
       }}>加入到侧边对话</button>}
     </Float>}
     {sidechatError && <div className="dca-notice" role="alert"><span>{sidechatError}</span><button aria-label="关闭提示" onClick={() => setSidechatError(null)}>×</button></div>}
-    {btwEnabled && btwReference !== null && <SelectionAsk voice={btw.voice} store={btw.store} sessionId={face.sessionId} t={btw.t} initialReference={btwReference} onDismiss={() => setBtwReference(null)} />}
     {open && active && <Editor key={active.id} note={active} face={face} anchor={anchor} close={close} initiallyExpanded={!open.compact}
       avoid={() => root.current.querySelector(`[data-dca-marker="${CSS.escape(active.id)}"]`)?.getBoundingClientRect()}
       viewport={() => readingViewport(root.current)} reveal={open.reveal ? height => revealQuote(root.current, restoreRange(source.current, active), { spaceAbove: height, center: false }) : undefined}/>}
@@ -309,16 +303,16 @@ function User({ inner: Inner, dca: face, ...props }) {
   </div>;
 }
 
-export function apply(ctx, btw) {
+export function apply(ctx) {
   const runtime = createRuntime(ctx);
   // Sidechat sources use a separate identity but the parent main composer owns
-  // annotations, independent BTW, and the parent-bound sidechat draft action.
+  // annotations and the parent-bound sidechat draft action.
   const Content = ({ children }) => children;
   const Decorator = ({ parentSessionId, threadId, seq, children }) => {
     const node = useMemo(() => ({ key: JSON.stringify(['sidechat', threadId, seq]) }), [threadId, seq]);
     const face = runtime.faceFor(parentSessionId);
     if (!face) return children;
-    return <Assistant inner={Content} dca={face} btw={btw} sidechat={sidechat} node={node} citations={false}>{children}</Assistant>;
+    return <Assistant inner={Content} dca={face} sidechat={sidechat} node={node} citations={false}>{children}</Assistant>;
   };
   const sidechat = createSidechatBridge(ctx, Decorator);
   const style = document.createElement('style'); style.dataset.plugin = '@davidli/dsh-lhg-btw'; style.dataset.pluginCss = '@davidli/dsh-lhg-btw/annotations.css'; style.textContent = css;
@@ -339,7 +333,7 @@ export function apply(ctx, btw) {
         // Only the response owns quote navigation; the folded reasoning seat
         // otherwise reports a false missing-quote warning alongside the editor.
         if (!active || Wrapper === Assistant && props.groupPart === 'reasoning') return React.createElement(original, props);
-        return <Wrapper {...props} dca={props.sessionId === undefined ? null : runtime.faceFor(props.sessionId)} inner={original} {...(Wrapper === Assistant ? { btw, sidechat } : {})}/>;
+        return <Wrapper {...props} dca={props.sessionId === undefined ? null : runtime.faceFor(props.sessionId)} inner={original} {...(Wrapper === Assistant ? { sidechat } : {})}/>;
       });
       registrations.set(entry, release);
     }
