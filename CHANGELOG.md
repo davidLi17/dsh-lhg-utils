@@ -1,5 +1,9 @@
 # Changelog
 
+## [26.12.31-lhg.3] - 2026-12-31
+
+- Combine Quote text, Annotate and Side conversation in one native selection bar. Remove the separate annotation menu and the action that sent drafts to Better Sidebar.
+
 ## [26.12.31-lhg.2] - 2026-12-31
 
 - Use a separate tab kind for side conversations so the UI loads alongside Better Sidebar.

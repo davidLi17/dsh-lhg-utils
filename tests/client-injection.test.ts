@@ -4,14 +4,22 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { runInThisContext } from 'node:vm'
-import { expect, it, vi } from 'vitest'
+import React, { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import { expect, it, onTestFinished, vi } from 'vitest'
+import { translate } from '../src/locales'
+import { zh as sidechatZh } from '../src/sidechat/client/locales'
 import { DEFAULT_MODULE_SETTINGS, type ModuleSettings } from '../src/module-settings'
 import { hostLocaleRuntime } from './host-client-fixtures'
 
 const tick = async () => { for (let i = 0; i < 6; i++) await new Promise(resolve => setTimeout(resolve, 0)) }
 
-it.each([false, true])('mounts and toggles Sidechat independently of annotations (Better Sidebar active: %s)', async betterSidebar => {
+async function mountClient(betterSidebar: boolean, nodes: any[] = []) {
   const ctx = new Context()
+  onTestFinished(async () => {
+    await ctx.fiber.dispose()
+    vi.unstubAllGlobals()
+  })
   const owner = '@davidli/dsh-lhg-btw'
   const { SidebarRightTabRegistry } = await vi.importActual<{
     SidebarRightTabRegistry: new (ctx: Context) => Context['sidebarRightTabs']
@@ -31,7 +39,7 @@ it.each([false, true])('mounts and toggles Sidechat independently of annotations
     })
   }
   vi.stubGlobal('__ModuleLoader__', { load })
-  const storage = { getItem: vi.fn(() => '{"annotations":[{"id":"saved"}]}'), setItem: vi.fn(), removeItem: vi.fn() }
+  const storage = { getItem: vi.fn((): string | null => '{"annotations":[{"id":"saved"}]}'), setItem: vi.fn(), removeItem: vi.fn() }
   vi.stubGlobal('localStorage', storage)
   const registry = new Map<string, any>()
   const register = (key: string, value: unknown) => {
@@ -60,95 +68,167 @@ it.each([false, true])('mounts and toggles Sidechat independently of annotations
   }
   const Locale = hostLocaleRuntime()
   const sidechat = { fork, archiveUnused }
+  const binding = {
+    ctx: { effect: (fn: () => () => void) => ctx.effect(fn), bail: () => true },
+    session: { projections: { faceOf: () => snapshot({}) } },
+  }
   const services = {
     locale: new Locale(ctx), configForms: { get }, commandUi: actions, contextMenus: actions,
     shortcuts: { ...actions, registerFixed: actions.register, observeFixedInput: () => () => {} },
     modelDirectories: { directoryFor: vi.fn() }, theme: {},
     sidebarRightTabs: tabs, sessionPanelActivities: actions, resources: actions,
-    sessions: { scope: () => ctx, list: snapshot({ byId: { child: { origin: 'side', retainedBy: {} } } }),
+    sessions: { binding: () => binding, scope: () => ctx, list: snapshot({ byId: { child: { origin: 'side', retainedBy: {} } } }),
       retain: () => ({ binding: { ctx }, release }) },
     uiWorkspace: {}, workspaces: { list: snapshot({ archivedSessionIds: [] }) },
     uiSession: { sessionStatus: snapshot({}) }, 'uiSession:sessionStatus': snapshot({}),
-    uiConversation: {}, conversation: { input: { for: () => ({ insertQuote }) } },
+    uiConversation: { binding: () => ({ target: () => snapshot({ nodes: new Map() }) }) },
+    conversation: { input: { for: () => ({ insertQuote, state: snapshot({ draft: '', occurrences: [], phase: 'idle' }) }) } },
     inputTriggers: { registerSource }, remoteAccess: { source: () => snapshot(true) },
     sidebarRight: { mounted: snapshot('main'), openTabs: snapshot([]), openResourceIn,
       registerCloseHandler: (name: string, fn: Function) => register('close:' + name, fn) },
     remote: { $mount: mount, sidechat, session: {} }, 'remote:sidechat': sidechat, 'remote:session': {},
-    slots: { entries: () => [], inject: (_name: string, callback: Function) => callback(),
-      register: (entry: any) => register(entry.name + ':' + (entry.id ?? entry.key ?? ''), entry) },
+    slots: { entries: (name: string) => name === 'conversation.chat.node' ? nodes : [], inject: (_name: string, callback: Function) => callback(),
+      register: (entry: any, component: any) => register(entry.name + ':' + (entry.id ?? entry.key ?? ''), { ...entry, component }) },
+  }
+  runInThisContext(readFileSync(require.resolve('@davidli/dsh-lhg-btw/client'), 'utf8'))
+  expect([...externals].sort()).toEqual(['react', 'react-dom', 'react/jsx-runtime', 'zod', '@deepseek-ai/cordis',
+    '@deepseek-ai/dsh-client-store', '@deepseek-ai/dsh-client-ui-primitives/client'].sort())
+  for (const [key, service] of Object.entries(services)) ctx.provide(key, service)
+  const plugin = ctx.plugin(client)
+  await plugin.await()
+  await tick()
+  return { ctx, client, plugin, owner, tabs, registry, get, registerSource, mount, fork, openResourceIn,
+    insertQuote, release, archiveUnused, set, releaseRemote, sourceStop, storage, unsubscribe }
+}
+
+it.each([false, true])('mounts and toggles Sidechat independently of annotations (Better Sidebar active: %s)', async betterSidebar => {
+  const { ctx, client, plugin, owner, tabs, registry, get, registerSource, mount, fork, openResourceIn,
+    insertQuote, release, archiveUnused, set, releaseRemote, sourceStop, storage, unsubscribe } = await mountClient(betterSidebar)
+  expect(get).toHaveBeenCalledWith('michengai-btw')
+  expect(registerSource).toHaveBeenCalledOnce()
+  expect(mount).toHaveBeenCalledWith(expect.objectContaining({ package: owner }))
+  expect(registry.has('conversation.session.header.utilities:lhg-theme-switcher')).toBe(true)
+  expect(registry.has('btw.effort.up')).toBe(true)
+  const kind = tabs.claim('dsh-resource://sidechat/session/child').kind
+  expect(tabs.get(kind)).toMatchObject({ id: owner, guide: [{ order: 40 }] })
+  if (betterSidebar) expect(tabs.get('sidechat')?.id).toBe('dsh-better-sidebar:sidechat')
+  for (const key of [`sidebar.right.pane.tab:${owner}`, `sidebar.right.tab.guide.entry:${owner}`,
+    'conversation.chat.selection-actions:sidechat.selection', 'conversation.session.panel.activity.icon:sidechat',
+    'shell.overlay:sidechat.notice']) expect(registry.has(key)).toBe(true)
+  expect(registry.get('sidechat.new').defaults['desktop:windows']).toEqual({ code: 'KeyS', modifiers: ['primary', 'alt'] })
+  expect(registry.has('resource:sidechat')).toBe(true)
+  expect(registry.get('sidechat').order).toBe(220)
+  for (const key of ['sidechat.rename', 'sidechat.id', 'sidechat.archive', 'conversation.chat.assistant-actions:sidechat.insert']) {
+    expect(registry.has(key)).toBe(true)
+  }
+  const style = () => document.querySelector('style[data-plugin-css$="sidechat.css"]')
+  expect(style()?.textContent).toMatch(/\.views_root\s*\{[^}]*--dsw-alias-bg-base[^}]*isolation: isolate/)
+  for (const name of ['side', 'btw']) {
+    const command = registry.get(name)
+    expect(command.available()).toBe(true)
+    command.ui.run({ sessionId: 'main' })
+  }
+  await tick()
+  expect(fork).toHaveBeenCalledTimes(2)
+  expect(openResourceIn).toHaveBeenCalledWith('main', 'dsh-resource://sidechat/session/child', { kind })
+  registry.get('conversation.chat.selection-actions:sidechat.selection').inject().forkWithQuote('main', ' quote ')
+  await tick()
+  expect(insertQuote).toHaveBeenCalledWith('quote')
+  expect(release).toHaveBeenCalledOnce()
+  registry.get(`close:${kind}`)('main', { id: 'tab', contentId: 'dsh-resource://sidechat/session/child' })
+  await tick()
+  expect(archiveUnused).toHaveBeenCalledWith({ sessionId: 'child' })
+  await set({ btw: false })
+  expect(tabs.get(kind)).toBeUndefined()
+  if (betterSidebar) expect(tabs.get('sidechat')?.id).toBe('dsh-better-sidebar:sidechat')
+  expect(style()).toBeNull()
+  expect(releaseRemote).toHaveBeenCalledOnce()
+  expect(registry.has('side')).toBe(false)
+  expect(registry.has('recap')).toBe(true)
+  expect(sourceStop).not.toHaveBeenCalled()
+  expect(registry.has('conversation.chat.selection-actions:annotations.selection')).toBe(true)
+  await set({ annotations: false })
+  expect(sourceStop).toHaveBeenCalledOnce()
+  expect(document.querySelector('style[data-plugin-css]')).toBeNull()
+  await set({ annotations: true })
+  expect(registerSource).toHaveBeenCalledTimes(2)
+  expect(registry.has('conversation.chat.selection-actions:annotations.selection')).toBe(true)
+  expect(storage.setItem).not.toHaveBeenCalled()
+  expect(storage.removeItem).not.toHaveBeenCalled()
+  await set({ btw: true })
+  expect(mount).toHaveBeenCalledTimes(2)
+  expect(registry.has('side')).toBe(true)
+  await plugin.dispose()
+  expect(unsubscribe).toHaveBeenCalledOnce()
+  expect(releaseRemote).toHaveBeenCalledTimes(2)
+  await set({ btw: false, annotations: false })
+  const disabled = ctx.plugin(client)
+  await disabled.await()
+  await tick()
+  expect(mount).toHaveBeenCalledTimes(2)
+  await disabled.dispose()
+  expect(document.querySelector('style[data-plugin-css]')).toBeNull()
+})
+
+it('原生划词按顺序显示引用、批注和侧边对话，创建批注后可独立关闭批注模块', async () => {
+  const entry = { options: { key: 'assistant-step' }, component: () => React.createElement('p', null, '这段原文') }
+  const { registry, set, storage } = await mountClient(true, [entry])
+  storage.getItem.mockReturnValue(null)
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  vi.stubGlobal('CSS', { escape: (s: string) => s })
+  Range.prototype.getBoundingClientRect = () => new DOMRect(100, 150, 150, 20)
+  Range.prototype.getClientRects = () => [Range.prototype.getBoundingClientRect()] as unknown as DOMRectList
+  const actions = () => [...registry.values()].filter(item => item.name === 'conversation.chat.selection-actions')
+    .sort((a, b) => a.order - b.order)
+  expect(actions().map(({ id, order }) => [id, order])).toEqual([['annotations.selection', 50], ['sidechat.selection', 100]])
+  const scope = document.createElement('section'), pill = document.createElement('div')
+  scope.dataset.conversationScroll = ''
+  document.body.append(scope, pill)
+  const root = createRoot(scope), bar = createRoot(pill)
+  const selection = window.getSelection()!
+  const clearSelection = vi.fn(() => selection.removeAllRanges()), dismiss = vi.fn(() => bar.render(null))
+  const select = async (element: Element, sessionId = 'main') => {
+    const range = document.createRange()
+    range.selectNodeContents(element)
+    selection.removeAllRanges(); selection.addRange(range)
+    await act(async () => {
+      element.dispatchEvent(new Event('pointerup', { bubbles: true }))
+      bar.render(React.createElement(React.Fragment, null, React.createElement('button', null, '引用文本'),
+        ...actions().map(item => React.createElement(item.component, {
+          key: item.id, sessionId, readText: () => selection.toString(), clearSelection, dismiss,
+          useSessions: (pick: Function) => pick({ byId: {} }),
+          t: item.locale === 'sidechat' ? (key: keyof typeof sidechatZh) => sidechatZh[key] : translate(),
+        }))))
+      await new Promise(resolve => setTimeout(resolve, 5))
+    })
+    return [...pill.querySelectorAll('button')].map(button => button.textContent)
   }
   try {
-    runInThisContext(readFileSync(require.resolve('@davidli/dsh-lhg-btw/client'), 'utf8'))
-    expect([...externals].sort()).toEqual(['react', 'react-dom', 'react/jsx-runtime', 'zod', '@deepseek-ai/cordis',
-      '@deepseek-ai/dsh-client-store', '@deepseek-ai/dsh-client-ui-primitives/client'].sort())
-    for (const [key, service] of Object.entries(services)) ctx.provide(key, service)
-    const plugin = ctx.plugin(client)
-    await plugin.await()
-    await tick()
-    expect(get).toHaveBeenCalledWith('michengai-btw')
-    expect(registerSource).toHaveBeenCalledOnce()
-    expect(mount).toHaveBeenCalledWith(expect.objectContaining({ package: owner }))
-    expect(registry.has('conversation.session.header.utilities:lhg-theme-switcher')).toBe(true)
-    expect(registry.has('btw.effort.up')).toBe(true)
-    const kind = tabs.claim('dsh-resource://sidechat/session/child').kind
-    expect(tabs.get(kind)).toMatchObject({ id: owner, guide: [{ order: 40 }] })
-    if (betterSidebar) expect(tabs.get('sidechat')?.id).toBe('dsh-better-sidebar:sidechat')
-    for (const key of [`sidebar.right.pane.tab:${owner}`, `sidebar.right.tab.guide.entry:${owner}`,
-      'conversation.chat.selection-actions:sidechat.selection', 'conversation.session.panel.activity.icon:sidechat',
-      'shell.overlay:sidechat.notice']) expect(registry.has(key)).toBe(true)
-    expect(registry.get('sidechat.new').defaults['desktop:windows']).toEqual({ code: 'KeyS', modifiers: ['primary', 'alt'] })
-    expect(registry.has('resource:sidechat')).toBe(true)
-    expect(registry.get('sidechat').order).toBe(220)
-    for (const key of ['sidechat.rename', 'sidechat.id', 'sidechat.archive', 'conversation.chat.assistant-actions:sidechat.insert']) {
-      expect(registry.has(key)).toBe(true)
-    }
-    const style = () => document.querySelector('style[data-plugin-css$="sidechat.css"]')
-    expect(style()?.textContent).toMatch(/\.views_root\s*\{[^}]*--dsw-alias-bg-base[^}]*isolation: isolate/)
-    for (const name of ['side', 'btw']) {
-      const command = registry.get(name)
-      expect(command.available()).toBe(true)
-      command.ui.run({ sessionId: 'main' })
-    }
-    await tick()
-    expect(fork).toHaveBeenCalledTimes(2)
-    expect(openResourceIn).toHaveBeenCalledWith('main', 'dsh-resource://sidechat/session/child', { kind })
-    registry.get('conversation.chat.selection-actions:sidechat.selection').inject().forkWithQuote('main', ' quote ')
-    await tick()
-    expect(insertQuote).toHaveBeenCalledWith('quote')
-    expect(release).toHaveBeenCalledOnce()
-    registry.get(`close:${kind}`)('main', { id: 'tab', contentId: 'dsh-resource://sidechat/session/child' })
-    await tick()
-    expect(archiveUnused).toHaveBeenCalledWith({ sessionId: 'child' })
-    await set({ btw: false })
-    expect(tabs.get(kind)).toBeUndefined()
-    if (betterSidebar) expect(tabs.get('sidechat')?.id).toBe('dsh-better-sidebar:sidechat')
-    expect(style()).toBeNull()
-    expect(releaseRemote).toHaveBeenCalledOnce()
-    expect(registry.has('side')).toBe(false)
-    expect(registry.has('recap')).toBe(true)
-    expect(sourceStop).not.toHaveBeenCalled()
-    await set({ annotations: false })
-    expect(sourceStop).toHaveBeenCalledOnce()
-    expect(document.querySelector('style[data-plugin-css]')).toBeNull()
-    await set({ annotations: true })
-    expect(registerSource).toHaveBeenCalledTimes(2)
-    expect(storage.setItem).not.toHaveBeenCalled()
-    expect(storage.removeItem).not.toHaveBeenCalled()
-    await set({ btw: true })
-    expect(mount).toHaveBeenCalledTimes(2)
-    expect(registry.has('side')).toBe(true)
-    await plugin.dispose()
-    expect(unsubscribe).toHaveBeenCalledOnce()
-    expect(releaseRemote).toHaveBeenCalledTimes(2)
-    settings = { ...settings, btw: false, annotations: false }
-    const disabled = ctx.plugin(client)
-    await disabled.await()
-    await tick()
-    expect(mount).toHaveBeenCalledTimes(2)
-    await disabled.dispose()
-    expect(document.querySelector('style[data-plugin-css]')).toBeNull()
+    await act(async () => root.render(React.createElement(React.Fragment, null,
+      React.createElement('span', null, '用户消息'),
+      React.createElement(entry.component as any, { sessionId: 'main', node: { key: 'a1' } }))))
+    const reply = scope.querySelector('p')!
+    expect(await select(scope.querySelector('span')!)).toEqual(['引用文本', '侧边对话'])
+    expect(await select(reply, 'other')).toEqual(['引用文本', '侧边对话'])
+    expect(await select(reply)).toEqual(['引用文本', '批注', '侧边对话'])
+    expect(document.querySelector('.dca-menu')).toBeNull()
+    const button = pill.querySelectorAll('button')[1]!
+    const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+    button.dispatchEvent(down)
+    expect(down.defaultPrevented).toBe(true)
+    await act(async () => button.click())
+    expect(clearSelection).toHaveBeenCalledOnce()
+    expect(dismiss).toHaveBeenCalledOnce()
+    expect(selection.isCollapsed).toBe(true)
+    expect(pill.childElementCount).toBe(0)
+    expect(storage.setItem).toHaveBeenCalledWith('dsh-codex-annotations:v1:main', expect.stringContaining('这段原文'))
+    expect(document.querySelector('.dca-editor-compact textarea')).not.toBeNull()
+    await act(async () => set({ annotations: false }))
+    expect(actions().map(item => item.id)).toEqual(['sidechat.selection'])
+    expect(await select(reply)).toEqual(['引用文本', '侧边对话'])
   } finally {
-    await ctx.fiber.dispose()
-    vi.unstubAllGlobals()
+    await act(async () => { bar.unmount(); root.unmount() })
+    selection.removeAllRanges(); scope.remove(); pill.remove()
   }
 })

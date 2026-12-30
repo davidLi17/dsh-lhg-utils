@@ -2,6 +2,7 @@ import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 
 export const NS = 'michengai.btw'
 export const zh = {
+  'annotations.annotate': '批注',
   'theme.switch': '切换外观：{theme}',
   'theme.light': '浅色',
   'theme.dark': '深色',
@@ -13,6 +14,7 @@ export type MessageKey = keyof typeof zh
 export type BtwTranslate = Translate<MessageKey>
 export type BtwLocale = 'zh' | 'en'
 export const en: Record<MessageKey, string> = {
+  'annotations.annotate': 'Annotate',
   'theme.switch': 'Switch appearance: {theme}',
   'theme.light': 'Light',
   'theme.dark': 'Dark',

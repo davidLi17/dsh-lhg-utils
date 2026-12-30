@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
+import { NS } from '../locales';
 import { createRuntime } from './runtime.js';
 import { decodeText } from './core.js';
 import { capture, restoreRange } from './ranges.js';
@@ -13,15 +14,14 @@ export const inject = ['slots', 'sessions', 'conversation', 'uiConversation', 'i
 const snapshot = store => useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
 const icon = (type) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{type === 'check' ? <path d="m5 12 4 4L19 6"/> : type === 'edit' ? <path d="m15 4 5 5M4 20l5-1L20 8a3.5 3.5 0 0 0-5-5L4 14l-1 7Z"/> : type === 'delete' ? <><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></> : type === 'comment' ? <><path d="M20 15a3 3 0 0 1-3 3H9l-4 3v-3a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3Z"/><path d="M7 8h8M7 12h5"/></> : <path d="m6 6 12 12M18 6 6 18"/>}</svg>;
 
-function Float({ anchor, gap = 6, inset = 0, align = 'start', side = 'top', children, className = '', onDismiss, viewport, reveal, avoid, hover }) {
+function Float({ anchor, gap = 6, inset = 0, side = 'top', children, className = '', onDismiss, viewport, reveal, avoid, hover }) {
   const root = useRef(null); const [position, setPosition] = useState({ left: 12, top: 12 });
   useLayoutEffect(() => {
     const update = () => {
       const rect = anchor(), el = root.current;
       if (!rect || !el) { onDismiss?.(); return; }
       const area = viewport?.() ?? { left: 12, right: window.innerWidth - 12, top: 12, bottom: window.innerHeight - 12 };
-      const desiredLeft = rect.left + (align === 'center' ? (rect.width - el.getBoundingClientRect().width) / 2 : inset);
-      const left = Math.max(area.left, Math.min(desiredLeft, area.right - el.offsetWidth));
+      const left = Math.max(area.left, Math.min(rect.left + inset, area.right - el.offsetWidth));
       let top = side === 'bottom' ? rect.bottom + gap : rect.top - el.offsetHeight - gap;
       if (side === 'bottom' && top + el.offsetHeight > area.bottom) top = rect.top - el.offsetHeight - gap;
       const excluded = avoid?.();
@@ -37,7 +37,7 @@ function Float({ anchor, gap = 6, inset = 0, align = 'start', side = 'top', chil
     const escape = e => { if (e.key === 'Escape') { e.stopPropagation(); onDismiss?.(); } };
     document.addEventListener('pointerdown', outside); document.addEventListener('keydown', escape);
     return () => { observer.disconnect(); window.removeEventListener('resize', update); document.removeEventListener('scroll', update, true); document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape); };
-  }, [anchor, gap, inset, align, side, onDismiss, viewport, reveal, avoid]);
+  }, [anchor, gap, inset, side, onDismiss, viewport, reveal, avoid]);
   return createPortal(<div ref={root} data-dca-ui="" className={`dca-float ${className}`} style={position} {...hover}>{children}</div>, document.body);
 }
 
@@ -90,12 +90,44 @@ function AnnotationList({ notes, face, anchor, close, edit, editable = true, hov
   </Float>;
 }
 
-function Assistant({ inner: Inner, dca: face, sidechat, citations = true, ...props }) {
-  const sidebar = snapshot(sidechat);
-  const [sidechatError, setSidechatError] = useState(null);
+// The same reply may be mounted in multiple panes. Open only the editor
+// belonging to the selected DOM element, even when node keys coincide.
+const assistants = new WeakMap();
+
+function selectedAssistant(sessionId) {
+  const current = window.getSelection();
+  if (current?.rangeCount !== 1 || current.isCollapsed) return null;
+  const range = current.getRangeAt(0);
+  const start = range.startContainer;
+  const source = (start.nodeType === Node.ELEMENT_NODE ? start : start.parentElement)?.closest('[data-dca-content]');
+  const owner = assistants.get(source);
+  if (!owner || owner.face.sessionId !== String(sessionId)) return null;
+  const selector = capture(source, range, owner.nodeKey);
+  return selector && { owner, selector, range };
+}
+
+function AnnotationSelectionAction({ sessionId, readText, clearSelection, dismiss, t }) {
+  const selected = selectedAssistant(sessionId);
+  if (!selected) return null;
+  const annotate = () => {
+    const current = selectedAssistant(sessionId);
+    if (current?.owner !== selected.owner || readText() === null) { dismiss(); return; }
+    const range = current.range.cloneRange();
+    const note = current.owner.face.add(current.selector);
+    if (!note) return;
+    current.owner.setOpen({ note, range, compact: true });
+    clearSelection();
+    dismiss();
+  };
+  return <button type="button" className="dca-selection-action"
+    onPointerDown={event => event.preventDefault()} onMouseDown={event => event.preventDefault()}
+    onClick={annotate}>{t('annotations.annotate')}</button>;
+}
+
+function Assistant({ inner: Inner, dca: face, citations = true, ...props }) {
   const root = useRef(null), source = useRef(null);
   const view = snapshot(face.store);
-  const [selection, setSelection] = useState(null), [open, setOpen] = useState(null), [layout, setLayout] = useState([]);
+  const [open, setOpen] = useState(null), [layout, setLayout] = useState([]);
   const citationPopup = useHoverCard(), citationTimer = useRef(null);
   const [citationTarget, setCitationTarget] = useState(null);
   useEffect(() => () => clearTimeout(citationTimer.current), []);
@@ -151,13 +183,11 @@ function Assistant({ inner: Inner, dca: face, sidechat, citations = true, ...pro
     return () => observer.disconnect();
   }, [props.node, citations]);
   const notes = view.annotations.filter(a => a.nodeKey === nodeKey && a.status === 'pending');
-  const selected = () => {
-    if (!source.current) return;
-    const current = window.getSelection(); if (!current?.rangeCount || current.isCollapsed) return;
-    const range = current.getRangeAt(0).cloneRange();
-    const selector = capture(source.current, range, nodeKey);
-    if (selector) { setSelection({ selector, range }); setOpen(null); }
-  };
+  useLayoutEffect(() => {
+    const element = source.current;
+    assistants.set(element, { face, nodeKey, setOpen });
+    return () => { assistants.delete(element); };
+  }, [face, nodeKey]);
   useLayoutEffect(() => {
     let frame;
     const measure = () => {
@@ -201,7 +231,7 @@ function Assistant({ inner: Inner, dca: face, sidechat, citations = true, ...pro
       const note = event.detail.note, range = restoreRange(source.current, note);
       if (!range) { face.report('原文已变化，无法准确定位；批注原文仍保留。'); return; }
       const editing = event.type === 'dca:edit' && note.status !== 'sent';
-      setSelection(null); setOpen(editing ? { note, reveal: true } : null);
+      setOpen(editing ? { note, reveal: true } : null);
       const current = window.getSelection();
       current?.removeAllRanges();
       revealQuote(root.current, range, { spaceAbove: editing ? 100 : 36,
@@ -216,12 +246,11 @@ function Assistant({ inner: Inner, dca: face, sidechat, citations = true, ...pro
     return () => { clearTimeout(timer); window.removeEventListener('dca:locate', locate); window.removeEventListener('dca:edit', locate); };
   }, [face, nodeKey]);
   const active = open && view.annotations.find(a => a.id === open.note.id);
-  const anchor = () => active ? (restoreRange(source.current, active)?.getBoundingClientRect() ?? root.current.getBoundingClientRect()) : selection?.range?.getBoundingClientRect();
-  const close = () => { setOpen(null); setSelection(null); };
+  const anchor = () => (restoreRange(source.current, active) ?? open.range ?? root.current).getBoundingClientRect();
+  const close = () => setOpen(null);
   return <div ref={root} className="dca-source" data-dca-node-key={nodeKey} data-dca-session={face.sessionId}>
     <div ref={source} data-dca-content="" onClickCapture={activateCitation} onAuxClickCapture={activateCitation}
-      onPointerOverCapture={previewCitation} onPointerOutCapture={leaveCitation} onFocusCapture={previewCitation} onBlurCapture={leaveCitation}
-      onPointerUp={() => setTimeout(selected, 0)} onKeyUp={selected}><Inner {...props}/></div>
+      onPointerOverCapture={previewCitation} onPointerOutCapture={leaveCitation} onFocusCapture={previewCitation} onBlurCapture={leaveCitation}><Inner {...props}/></div>
     {citationPopup.expanded && citationTarget && <Float side="bottom" gap={4} className="dca-citation-preview"
       anchor={() => citationTarget.element.isConnected ? citationTarget.element.getBoundingClientRect() : null}
       onDismiss={citationPopup.close} hover={citationPopup.hover}>
@@ -234,19 +263,9 @@ function Assistant({ inner: Inner, dca: face, sidechat, citations = true, ...pro
       {layout.map(({ note, paint, path, left, top }) => <React.Fragment key={note.id}>
         <svg data-dca-highlight={note.id} className="dca-highlight" style={paint} viewBox={`0 0 ${paint.width} ${paint.height}`} aria-hidden="true"><path d={path} fillRule="nonzero"/></svg>
         <button className="dca-marker" data-dca-marker={note.id} style={{ left, top }} aria-label={`批注 ${note.number}，待发送`}
-          onClick={() => { setSelection(null); setOpen({ note }); }}>{note.number}</button>
+          onClick={() => setOpen({ note })}>{note.number}</button>
       </React.Fragment>)}
     </div>
-    {selection && !open && <Float anchor={anchor} align="center" className="dca-menu" onDismiss={close}>
-      <button onClick={() => { const note = face.add(selection.selector); if (note) { setOpen({ note, compact: true }); window.getSelection()?.removeAllRanges(); } }}>添加到对话</button>
-      {sidebar && <button onClick={async () => {
-        const text = selection.selector.quote;
-        close(); setSidechatError(null);
-        try { await sidebar.appendSidechatDraft({ sessionId: face.sessionId, text, requestId: crypto.randomUUID() }); }
-        catch (error) { setSidechatError(error instanceof Error ? error.message : String(error)); }
-      }}>加入到侧边对话</button>}
-    </Float>}
-    {sidechatError && <div className="dca-notice" role="alert"><span>{sidechatError}</span><button aria-label="关闭提示" onClick={() => setSidechatError(null)}>×</button></div>}
     {open && active && <Editor key={active.id} note={active} face={face} anchor={anchor} close={close} initiallyExpanded={!open.compact}
       avoid={() => root.current.querySelector(`[data-dca-marker="${CSS.escape(active.id)}"]`)?.getBoundingClientRect()}
       viewport={() => readingViewport(root.current)} reveal={open.reveal ? height => revealQuote(root.current, restoreRange(source.current, active), { spaceAbove: height, center: false }) : undefined}/>}
@@ -305,20 +324,23 @@ function User({ inner: Inner, dca: face, ...props }) {
 
 export function apply(ctx) {
   const runtime = createRuntime(ctx);
-  // Sidechat sources use a separate identity but the parent main composer owns
-  // annotations and the parent-bound sidechat draft action.
+  // Preserve existing Better Sidebar annotations and their parent-session anchors.
   const Content = ({ children }) => children;
   const Decorator = ({ parentSessionId, threadId, seq, children }) => {
     const node = useMemo(() => ({ key: JSON.stringify(['sidechat', threadId, seq]) }), [threadId, seq]);
     const face = runtime.faceFor(parentSessionId);
     if (!face) return children;
-    return <Assistant inner={Content} dca={face} sidechat={sidechat} node={node} citations={false}>{children}</Assistant>;
+    return <Assistant inner={Content} dca={face} node={node} citations={false}>{children}</Assistant>;
   };
-  const sidechat = createSidechatBridge(ctx, Decorator);
+  createSidechatBridge(ctx, Decorator);
   const style = document.createElement('style'); style.dataset.plugin = '@davidli/dsh-lhg-btw'; style.dataset.pluginCss = '@davidli/dsh-lhg-btw/annotations.css'; style.textContent = css;
   document.head.append(style);
   ctx.effect(() => () => { runtime.dispose(); style.remove(); });
   ctx.effect(() => ctx.inputTriggers.registerSource(runtime.source));
+  const actions = 'conversation.chat.selection-actions';
+  ctx.effect(() => ctx.slots.inject(actions, () => ctx.slots.register({
+    name: actions, id: 'annotations.selection', order: 50, locale: NS,
+  }, AnnotationSelectionAction)));
   const registrations = new Map();
   const names = ['conversation.chat.node', 'conversation.input.attachments'];
   const decorate = () => {
@@ -333,7 +355,9 @@ export function apply(ctx) {
         // Only the response owns quote navigation; the folded reasoning seat
         // otherwise reports a false missing-quote warning alongside the editor.
         if (!active || Wrapper === Assistant && props.groupPart === 'reasoning') return React.createElement(original, props);
-        return <Wrapper {...props} dca={props.sessionId === undefined ? null : runtime.faceFor(props.sessionId)} inner={original} {...(Wrapper === Assistant ? { sidechat } : {})}/>;
+        const face = props.sessionId == null ? null : runtime.faceFor(props.sessionId);
+        if (!face) return React.createElement(original, props);
+        return <Wrapper {...props} dca={face} inner={original}/>;
       });
       registrations.set(entry, release);
     }

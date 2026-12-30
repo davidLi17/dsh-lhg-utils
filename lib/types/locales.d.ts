@@ -1,6 +1,7 @@
 import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client';
 export declare const NS = "michengai.btw";
 export declare const zh: {
+    'annotations.annotate': string;
     'theme.switch': string;
     'theme.light': string;
     'theme.dark': string;

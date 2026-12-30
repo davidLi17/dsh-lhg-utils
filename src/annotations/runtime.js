@@ -8,7 +8,7 @@ export function createRuntime(ctx) {
   const faceFor = sessionId => {
     if (faces.has(sessionId)) return faces.get(sessionId);
     const binding = ctx.sessions.binding(sessionId);
-    if (!binding) throw new Error('当前会话尚未准备好。');
+    if (!binding) return null;
     let store, storageError;
     try { store = new AnnotationStore(localStorage, String(sessionId)); }
     catch (error) {

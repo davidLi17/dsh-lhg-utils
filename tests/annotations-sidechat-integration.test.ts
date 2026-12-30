@@ -3,9 +3,9 @@ import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
 import { apply } from '../src/annotations/client.jsx'
-import { decodeText } from '../src/annotations/core.js'
+import { AnnotationStore, decodeText } from '../src/annotations/core.js'
 
-it('侧聊选区支持批注和追加草稿，引用归属父会话且保存后聚焦主输入框', async () => {
+it('旧侧栏保留已有批注的编辑和回跳，划词不弹浮条也不追加草稿', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   Range.prototype.getBoundingClientRect = () => ({ left: 100, top: 150, bottom: 170, right: 250, width: 150, height: 20 } as DOMRect)
@@ -15,6 +15,8 @@ it('侧聊选区支持批注和追加草稿，引用归属父会话且保存后�
   vi.stubGlobal('CSS', { escape: (s: string) => s })
   HTMLElement.prototype.scrollBy = () => {}
   localStorage.clear()
+  const nodeKey = JSON.stringify(['sidechat', 'child1', 42])
+  new AnnotationStore(localStorage, 's1').add({ nodeKey, quote: '用于批注的原文', start: 0, end: 7, prefix: '', suffix: '' })
   const cleanups: (() => void)[] = []
   const effect = (fn: () => (() => void)) => { const off = fn(); cleanups.push(off); return off }
   const state = { phase: 'idle', draft: '已有主对话草稿', draftRev: 0, occurrences: [] as any[] }
@@ -57,13 +59,10 @@ it('侧聊选区支持批注和追加草稿，引用归属父会话且保存后�
     expect(citation.target).toBe('_blank')
     expect(citation.hasAttribute('data-dca-ui')).toBe(false)
     await select()
-    expect(document.querySelectorAll('.dca-menu')).toHaveLength(1)
-    expect(document.querySelector('.dca-menu')!.textContent).toBe('添加到对话加入到侧边对话')
-    expect(scope.querySelector('[data-chat-flow-kind],[data-conversation-scroll]')).toBeNull()
-    await act(async () => (document.querySelectorAll('.dca-menu button')[1] as HTMLButtonElement).click())
-    expect(appendSidechatDraft).toHaveBeenCalledWith({ sessionId: 's1', text: '用于批注的原文', requestId: expect.any(String) })
-    await select()
-    await act(async () => (document.querySelector('.dca-menu button') as HTMLButtonElement).click())
+    expect(document.querySelector('.dca-menu')).toBeNull()
+    expect(appendSidechatDraft).not.toHaveBeenCalled()
+    await act(async () => new Promise<void>(resolve => requestAnimationFrame(() => resolve())))
+    await act(async () => scope.querySelector<HTMLButtonElement>('.dca-marker')!.click())
     const editor = document.querySelector('.dca-editor textarea') as HTMLTextAreaElement
     expect(editor).not.toBeNull()
     await act(async () => {

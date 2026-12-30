@@ -1,19 +1,8 @@
-/** Optional Sidebar capability; the original annotation/BTW flows never depend on it. */
+/** Only decorate existing Better Sidebar replies for annotation display and navigation. */
 export function createSidechatBridge(ctx, decorateAssistant) {
-  let service = null;
-  const listeners = new Set();
-  const notify = () => { for (const listener of listeners) listener(); };
   ctx.inject?.(['betterSidebar'], scope => {
-    const candidate = scope.get('betterSidebar');
-    if (typeof candidate?.appendSidechatDraft !== 'function') return;
-    scope.effect(() => {
-      const unregister = decorateAssistant && candidate.registerSidechatAssistantDecorator?.('lhg-annotations', decorateAssistant);
-      service = candidate; notify();
-      return () => { unregister?.(); if (service === candidate) { service = null; notify(); } };
-    });
+    const sidebar = scope.get('betterSidebar');
+    if (typeof sidebar?.registerSidechatAssistantDecorator !== 'function') return;
+    scope.effect(() => sidebar.registerSidechatAssistantDecorator('lhg-annotations', decorateAssistant));
   });
-  return {
-    subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
-    getSnapshot() { return service; },
-  };
 }
