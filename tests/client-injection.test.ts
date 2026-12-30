@@ -14,7 +14,7 @@ import { hostLocaleRuntime } from './host-client-fixtures'
 
 const tick = async () => { for (let i = 0; i < 6; i++) await new Promise(resolve => setTimeout(resolve, 0)) }
 
-async function mountClient(betterSidebar: boolean, nodes: any[] = []) {
+async function mountClient(betterSidebar: boolean, nodes: any[] = [], interactions: any[] = []) {
   const ctx = new Context()
   onTestFinished(async () => {
     await ctx.fiber.dispose()
@@ -87,7 +87,7 @@ async function mountClient(betterSidebar: boolean, nodes: any[] = []) {
     sidebarRight: { mounted: snapshot('main'), openTabs: snapshot([]), openResourceIn,
       registerCloseHandler: (name: string, fn: Function) => register('close:' + name, fn) },
     remote: { $mount: mount, sidechat, session: {} }, 'remote:sidechat': sidechat, 'remote:session': {},
-    slots: { entries: (name: string) => name === 'conversation.chat.node' ? nodes : [], inject: (_name: string, callback: Function) => callback(),
+    slots: { entries: (name: string) => name === 'conversation.chat.node' ? nodes : name === 'conversation.chat.text-interaction' ? interactions : [], inject: (_name: string, callback: Function) => callback(),
       register: (entry: any, component: any) => register(entry.name + ':' + (entry.id ?? entry.key ?? ''), { ...entry, component }) },
   }
   runInThisContext(readFileSync(require.resolve('@davidli/dsh-lhg-btw/client'), 'utf8'))
@@ -172,7 +172,12 @@ it.each([false, true])('mounts and toggles Sidechat independently of annotations
 
 it('原生划词按顺序显示引用、批注和侧边对话，创建批注后可独立关闭批注模块', async () => {
   const entry = { options: { key: 'assistant-step' }, component: () => React.createElement('p', null, '这段原文') }
-  const { registry, set, storage } = await mountClient(true, [entry])
+  const quoteEntry = {
+    options: { key: 'quote', children: { 'conversation.chat.selection-actions': { kind: 'list', scope: 'session' } } },
+    component: ({ t, children }: any) => React.createElement(React.Fragment, null, React.createElement('button', null, t('quote.add')), children),
+  }
+  const { registry, set, storage } = await mountClient(true, [entry], [quoteEntry])
+  expect(registry.get('conversation.chat.text-interaction:quote')?.children).toBeUndefined()
   storage.getItem.mockReturnValue(null)
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
@@ -194,7 +199,7 @@ it('原生划词按顺序显示引用、批注和侧边对话，创建批注后�
     selection.removeAllRanges(); selection.addRange(range)
     await act(async () => {
       element.dispatchEvent(new Event('pointerup', { bubbles: true }))
-      bar.render(React.createElement(React.Fragment, null, React.createElement('button', null, '引用文本'),
+      bar.render(React.createElement(quoteEntry.component as any, { t: (key: string) => key === 'quote.add' ? '引用文本' : key },
         ...actions().map(item => React.createElement(item.component, {
           key: item.id, sessionId, readText: () => selection.toString(), clearSelection, dismiss,
           useSessions: (pick: Function) => pick({ byId: {} }),
@@ -209,9 +214,9 @@ it('原生划词按顺序显示引用、批注和侧边对话，创建批注后�
       React.createElement('span', null, '用户消息'),
       React.createElement(entry.component as any, { sessionId: 'main', node: { key: 'a1' } }))))
     const reply = scope.querySelector('p')!
-    expect(await select(scope.querySelector('span')!)).toEqual(['引用文本', '侧边对话'])
-    expect(await select(reply, 'other')).toEqual(['引用文本', '侧边对话'])
-    expect(await select(reply)).toEqual(['引用文本', '批注', '侧边对话'])
+    expect(await select(scope.querySelector('span')!)).toEqual(['引用', '侧边对话'])
+    expect(await select(reply, 'other')).toEqual(['引用', '侧边对话'])
+    expect(await select(reply)).toEqual(['引用', '批注', '侧边对话'])
     expect(document.querySelector('.dca-menu')).toBeNull()
     const button = pill.querySelectorAll('button')[1]!
     const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
@@ -226,7 +231,7 @@ it('原生划词按顺序显示引用、批注和侧边对话，创建批注后�
     expect(document.querySelector('.dca-editor-compact textarea')).not.toBeNull()
     await act(async () => set({ annotations: false }))
     expect(actions().map(item => item.id)).toEqual(['sidechat.selection'])
-    expect(await select(reply)).toEqual(['引用文本', '侧边对话'])
+    expect(await select(reply)).toEqual(['引用', '侧边对话'])
   } finally {
     await act(async () => { bar.unmount(); root.unmount() })
     selection.removeAllRanges(); scope.remove(); pill.remove()

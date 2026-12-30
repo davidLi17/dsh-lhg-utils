@@ -12,7 +12,8 @@ export function decorateSlot(ctx, name, entry, render) {
   // A lower-priority notification seat makes mounted outlets reread the
   // component on enable AND disable. Dispose an existing seat during unload:
   // creating a new registration there would use an already inactive context.
-  const notify = ctx.slots.register({ name, ...entry.options,
+  const { children: _children, ...options } = entry.options;
+  const notify = ctx.slots.register({ name, ...options,
     priority: Math.max(...ctx.slots.entries(name).map(item => item.options.priority ?? 0)) + 1 }, () => null);
   return ctx.effect(() => () => {
     if (!layer.active) return;

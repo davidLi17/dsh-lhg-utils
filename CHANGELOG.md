@@ -1,5 +1,9 @@
 # Changelog
 
+## [26.12.31-lhg.4] - 2026-12-31
+
+- Shorten the Chinese selection bar quote label from "引用文本" to "引用" so the single-row bar reads "引用 | 批注 | 侧边对话".
+
 ## [26.12.31-lhg.3] - 2026-12-31
 
 - Combine Quote text, Annotate and Side conversation in one native selection bar. Remove the separate annotation menu and the action that sent drafts to Better Sidebar.

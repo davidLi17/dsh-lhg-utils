@@ -2,6 +2,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { apply as applyAnnotations, inject as annotationServices } from '../annotations/client.jsx'
 import { moduleLifecycle, moduleSettings, SETTINGS_NAMESPACE } from '../module-settings'
 import { apply as applyEffortShortcuts } from './effort-shortcuts'
+import { applyQuoteLabel } from './quote-label'
 import { applyRecap } from './recap'
 import { apply as applyThemeSwitcher } from './theme-switcher'
 import { en, zh, NS } from '../locales'
@@ -13,6 +14,7 @@ export async function apply(ctx: Context, config: unknown = {}): Promise<void> {
   applyRecap(ctx)
   ctx.effect(() => ctx.locale.register(NS, { zh, en }))
   applyThemeSwitcher(ctx)
+  applyQuoteLabel(ctx)
   const modules = moduleLifecycle(ctx, {
     btw: sidechat,
     annotations: applyAnnotations,
