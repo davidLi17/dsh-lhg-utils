@@ -5,6 +5,7 @@ import type { UiConversation } from '@deepseek-ai/dsh-client-ui-conversation/cli
 import type { SessionId } from '@deepseek-ai/dsh-session/types';
 /** Resource prefix for a side conversation; the remainder is the encoded child Session identity. */
 export declare const SIDECHAT_ADDRESS = "dsh-resource://sidechat/session/";
+export declare const SIDECHAT_TAB_KIND = "lhg-sidechat";
 declare module '@deepseek-ai/dsh-api-session-controller/client' {
     interface SessionReferenceSourceMap {
         sidechat: unknown;

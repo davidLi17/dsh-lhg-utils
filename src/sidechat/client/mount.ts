@@ -23,7 +23,7 @@ import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import { SidechatControl } from './control.ts'
 import { SIDECHAT_SHORTCUT_ID, SidechatGuideArtwork, SidechatGuideEntry, type SidechatGuideInjected } from './guide.tsx'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
-import { parseSidechatAddress, SIDECHAT_ADDRESS, sidechatAddress, sidechatResourceProvider } from './resource.ts'
+import { parseSidechatAddress, SIDECHAT_ADDRESS, SIDECHAT_TAB_KIND, sidechatAddress, sidechatResourceProvider } from './resource.ts'
 import { sidechatActivities, SidechatActivityIcon } from './section.tsx'
 import {
   SidechatConversation, SidechatInsertAction, SidechatSelectionAction, SidechatTab, SidechatTitle, SidechatToast,
@@ -109,7 +109,7 @@ function registerUi(ctx: Context): void {
     },
   }), 'sidechat: shortcut')
   ctx.effect(() => ctx.sidebarRightTabs.register({
-    id, kind: 'sidechat',
+    id, kind: SIDECHAT_TAB_KIND,
     patterns: [`${SIDECHAT_ADDRESS}**`],
     canOpen: address => parseSidechatAddress(address) !== undefined,
     title: () => t('title'),
@@ -122,7 +122,7 @@ function registerUi(ctx: Context): void {
       icon: SidechatGuideArtwork,
     }],
   }), 'sidechat: tab type')
-  ctx.effect(() => ctx.sidebarRight.registerCloseHandler('sidechat', (sessionId, tab) => {
+  ctx.effect(() => ctx.sidebarRight.registerCloseHandler(SIDECHAT_TAB_KIND, (sessionId, tab) => {
     control.closeTab(sessionId, tab)
   }), 'sidechat: auto-archive unused on tab close')
   ctx.effect(() => ctx.slots.inject('sidebar.right.tab.guide.entry', () => ctx.slots.register({
@@ -180,7 +180,7 @@ function registerUi(ctx: Context): void {
           const key = String(childId)
           let handler = openHandlers.get(key)
           if (handler === undefined) {
-            handler = () => { ctx.sidebarRight.openResource(sidechatAddress(childId), { kind: 'sidechat' }) }
+            handler = () => { ctx.sidebarRight.openResource(sidechatAddress(childId), { kind: SIDECHAT_TAB_KIND }) }
             openHandlers.set(key, handler)
           }
           return handler

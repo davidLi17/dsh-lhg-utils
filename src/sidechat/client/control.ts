@@ -14,7 +14,7 @@ import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {} from '../typert/typert.remote-client.js'
 import type { NS } from './locales.ts'
-import { parseSidechatAddress, sidechatAddress } from './resource.ts'
+import { parseSidechatAddress, SIDECHAT_TAB_KIND, sidechatAddress } from './resource.ts'
 import type { SidechatMenuTarget } from './section.tsx'
 
 /** Locale keys that {@link SidechatNotice} renders as a top-level Toast. */
@@ -319,7 +319,7 @@ export class SidechatControl {
     this.ctx.uiWorkspace.unarchiveSession(sessionId).then(() => {
       if (this.closed) return
       const address = sidechatAddress(sessionId)
-      for (const ownerId of reopenIn) this.ctx.sidebarRight.openResourceIn(ownerId, address, { kind: 'sidechat' })
+      for (const ownerId of reopenIn) this.ctx.sidebarRight.openResourceIn(ownerId, address, { kind: SIDECHAT_TAB_KIND })
     }).catch((reason: unknown) => {
       if (this.closed) return
       this.ctx.logger.error('Side conversation unarchive failed', reason)
@@ -438,7 +438,7 @@ export class SidechatControl {
   ): Promise<void> {
     await this.listed(childId)
     if (this.closed) return
-    const options = { kind: 'sidechat', ...(typeof placement === 'function' ? placement() : placement) }
+    const options = { kind: SIDECHAT_TAB_KIND, ...(typeof placement === 'function' ? placement() : placement) }
     let reference: ReturnType<typeof this.ctx.sessions.retain> | undefined
     try {
       if (initialQuote !== undefined) {

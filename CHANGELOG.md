@@ -1,5 +1,9 @@
 # Changelog
 
+## [26.12.31-lhg.2] - 2026-12-31
+
+- Use a separate tab kind for side conversations so the UI loads alongside Better Sidebar.
+
 ## [26.12.31-lhg] - 2026-12-31
 
 - Replace the bubble and subagent sidebar with the official DeepSeek Harness 0.4.1-alpha.1 side conversation. Use `/side` or `/btw` alone. Keep annotations, reasoning shortcuts, appearance and `/recap`. Restart the host after installation and keep the standalone sidechat disabled.

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { Context, type Plugin } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { runInThisContext } from 'node:vm'
@@ -9,9 +10,16 @@ import { hostLocaleRuntime } from './host-client-fixtures'
 
 const tick = async () => { for (let i = 0; i < 6; i++) await new Promise(resolve => setTimeout(resolve, 0)) }
 
-it('loads the browser factory and toggles the complete Sidechat UI independently of annotations', async () => {
+it.each([false, true])('mounts and toggles Sidechat independently of annotations (Better Sidebar active: %s)', async betterSidebar => {
   const ctx = new Context()
   const owner = '@davidli/dsh-lhg-btw'
+  const { SidebarRightTabRegistry } = await vi.importActual<{
+    SidebarRightTabRegistry: new (ctx: Context) => Context['sidebarRightTabs']
+  }>('@deepseek-ai/dsh-client-ui-sidebar-right/src/client/tab-registry.ts')
+  const tabs = new SidebarRightTabRegistry(ctx)
+  if (betterSidebar) tabs.register({
+    id: 'dsh-better-sidebar:sidechat', kind: 'sidechat', priority: 'extension', title: () => 'Side Chat',
+  })
   const require = createRequire(import.meta.url)
   const externals = new Set<string>()
   let client!: Plugin
@@ -54,7 +62,9 @@ it('loads the browser factory and toggles the complete Sidechat UI independently
   const sidechat = { fork, archiveUnused }
   const services = {
     locale: new Locale(ctx), configForms: { get }, commandUi: actions, contextMenus: actions,
-    shortcuts: actions, sidebarRightTabs: actions, sessionPanelActivities: actions, resources: actions,
+    shortcuts: { ...actions, registerFixed: actions.register, observeFixedInput: () => () => {} },
+    modelDirectories: { directoryFor: vi.fn() }, theme: {},
+    sidebarRightTabs: tabs, sessionPanelActivities: actions, resources: actions,
     sessions: { scope: () => ctx, list: snapshot({ byId: { child: { origin: 'side', retainedBy: {} } } }),
       retain: () => ({ binding: { ctx }, release }) },
     uiWorkspace: {}, workspaces: { list: snapshot({ archivedSessionIds: [] }) },
@@ -78,7 +88,14 @@ it('loads the browser factory and toggles the complete Sidechat UI independently
     expect(get).toHaveBeenCalledWith('michengai-btw')
     expect(registerSource).toHaveBeenCalledOnce()
     expect(mount).toHaveBeenCalledWith(expect.objectContaining({ package: owner }))
-    expect(registry.get(owner)).toMatchObject({ kind: 'sidechat', guide: [{ order: 40 }] })
+    expect(registry.has('conversation.session.header.utilities:lhg-theme-switcher')).toBe(true)
+    expect(registry.has('btw.effort.up')).toBe(true)
+    const kind = tabs.claim('dsh-resource://sidechat/session/child').kind
+    expect(tabs.get(kind)).toMatchObject({ id: owner, guide: [{ order: 40 }] })
+    if (betterSidebar) expect(tabs.get('sidechat')?.id).toBe('dsh-better-sidebar:sidechat')
+    for (const key of [`sidebar.right.pane.tab:${owner}`, `sidebar.right.tab.guide.entry:${owner}`,
+      'conversation.chat.selection-actions:sidechat.selection', 'conversation.session.panel.activity.icon:sidechat',
+      'shell.overlay:sidechat.notice']) expect(registry.has(key)).toBe(true)
     expect(registry.get('sidechat.new').defaults['desktop:windows']).toEqual({ code: 'KeyS', modifiers: ['primary', 'alt'] })
     expect(registry.has('resource:sidechat')).toBe(true)
     expect(registry.get('sidechat').order).toBe(220)
@@ -94,15 +111,17 @@ it('loads the browser factory and toggles the complete Sidechat UI independently
     }
     await tick()
     expect(fork).toHaveBeenCalledTimes(2)
-    expect(openResourceIn).toHaveBeenCalledWith('main', 'dsh-resource://sidechat/session/child', { kind: 'sidechat' })
+    expect(openResourceIn).toHaveBeenCalledWith('main', 'dsh-resource://sidechat/session/child', { kind })
     registry.get('conversation.chat.selection-actions:sidechat.selection').inject().forkWithQuote('main', ' quote ')
     await tick()
     expect(insertQuote).toHaveBeenCalledWith('quote')
     expect(release).toHaveBeenCalledOnce()
-    registry.get('close:sidechat')('main', { id: 'tab', contentId: 'dsh-resource://sidechat/session/child' })
+    registry.get(`close:${kind}`)('main', { id: 'tab', contentId: 'dsh-resource://sidechat/session/child' })
     await tick()
     expect(archiveUnused).toHaveBeenCalledWith({ sessionId: 'child' })
     await set({ btw: false })
+    expect(tabs.get(kind)).toBeUndefined()
+    if (betterSidebar) expect(tabs.get('sidechat')?.id).toBe('dsh-better-sidebar:sidechat')
     expect(style()).toBeNull()
     expect(releaseRemote).toHaveBeenCalledOnce()
     expect(registry.has('side')).toBe(false)

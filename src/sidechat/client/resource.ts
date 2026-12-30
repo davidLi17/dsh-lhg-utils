@@ -8,6 +8,9 @@ import { RemoteError, remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 /** Resource prefix for a side conversation; the remainder is the encoded child Session identity. */
 export const SIDECHAT_ADDRESS = 'dsh-resource://sidechat/session/'
 
+// Better Sidebar registers its own extension under the tab kind "sidechat".
+export const SIDECHAT_TAB_KIND = 'lhg-sidechat'
+
 declare module '@deepseek-ai/dsh-api-session-controller/client' {
   interface SessionReferenceSourceMap {
     sidechat: unknown
