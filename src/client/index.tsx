@@ -33,6 +33,6 @@ export async function apply(ctx: Context, config: unknown = {}): Promise<void> {
     }
     scope.effect(() => form.subscribe(refresh))
     await refresh()
-  })
+  }).await()
   if (!receivedSettings) await modules.update(moduleSettings(config))
 }

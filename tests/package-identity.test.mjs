@@ -35,12 +35,12 @@ it('annotation storage and protocol retain their existing namespace', () => {
 
 it('restricts DSH and prerelease Cordis peers to verified hosts', () => {
   const pkg = JSON.parse(read('package.json'))
-  const supported = ['0.4.1-alpha.1']
+  const supported = ['0.4.1-alpha.2']
   // Without engines.dsh, native DSH admission evaluates these peer ranges.
   assert.equal(pkg.engines.dsh, undefined)
   for (const [name, range] of Object.entries(pkg.peerDependencies)) {
     if (name.startsWith('@deepseek-ai/dsh-')) assert.deepEqual(range.split(' || '), supported, name)
   }
-  assert.equal(pkg.peerDependencies['@deepseek-ai/cordis'], '~4.3.1-alpha.1')
+  assert.equal(pkg.peerDependencies['@deepseek-ai/cordis'], '~4.3.1-alpha.3')
   assert.deepEqual(JSON.parse(read('package-lock.json')).packages[''].peerDependencies, pkg.peerDependencies)
 })

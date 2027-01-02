@@ -12,7 +12,7 @@ const client = await build({
   entryPoints: ['src/client/index.tsx'], outfile: 'lib/client.js', bundle: true,
   platform: 'browser', format: 'cjs', target: 'es2022',
   loader: { '.module.css': 'local-css', '.css': 'text' }, jsx: 'automatic',
-  // Same runtime dependencies as the official 0.4.1-alpha.1 browser factory.
+  // Same runtime dependencies as the official 0.4.1-alpha.2 browser factory.
   external: ['react-dom', 'react', 'zod', '@deepseek-ai/cordis', '@deepseek-ai/dsh-client-store', '@deepseek-ai/dsh-client-ui-primitives/client'],
   define: { 'process.env.NODE_ENV': '"production"' },
   banner: { js: `window.__ModuleLoader__.load({id:${JSON.stringify(pkg.name)},factory:(require)=>{const module={exports:{}};const exports=module.exports;` },

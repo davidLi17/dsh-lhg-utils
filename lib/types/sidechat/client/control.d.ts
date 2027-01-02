@@ -39,6 +39,7 @@ export declare class SidechatControl {
     readonly renameTarget: import("@deepseek-ai/dsh-client-store").SnapshotStore<SidechatRenameTarget | null>;
     /** Active stop-and-archive confirmation target, or null while closed. */
     readonly archiveConfirm: import("@deepseek-ai/dsh-client-store").SnapshotStore<SidechatArchiveConfirm | null>;
+    readonly draftTabs: import("@deepseek-ai/dsh-client-store").SnapshotStore<ReadonlySet<SessionId>>;
     private serial;
     private closed;
     /** Waits for the Host's announcement of a created child, released at disposal. */
@@ -107,8 +108,8 @@ export declare class SidechatControl {
      */
     closeArchivedTab(sessionId: SessionId): void;
     /**
-     * Ask the Host to silently archive a side conversation when its last visible tab in this window closes; the Host
-     * decides solely from `isSideUsageEvent` in the authoritative Session log.
+     * Inspect the composer before the Sidebar releases its binding. Only ask the Host to
+     * check for unused history when the child has no unsent input.
      * @param ownerSessionId - Session owning the closing right-Sidebar tab.
      * @param tab - closing tab record.
      */

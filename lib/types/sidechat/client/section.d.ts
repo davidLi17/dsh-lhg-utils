@@ -45,5 +45,5 @@ export declare function SidechatActivityIcon(): ReactNode;
  * @param archivedSessionIds - archived Session ids to omit.
  * @returns one activity per resolved unarchived side conversation.
  */
-export declare function sidechatActivities(projections: SessionListState['projectionsBySession'], summaries: SessionListState['byId'], statuses: SessionStatusSnapshot, sessionId: SessionId, openHandler: (childId: SessionId) => () => void, archivedSessionIds?: readonly SessionId[]): SessionPanelActivityItem[];
+export declare function sidechatActivities(projections: SessionListState['projectionsBySession'], summaries: SessionListState['byId'], statuses: SessionStatusSnapshot, sessionId: SessionId, openHandler: (childId: SessionId) => () => void, archivedSessionIds?: readonly SessionId[], draftTabs?: ReadonlySet<SessionId>): SessionPanelActivityItem[];
 export {};

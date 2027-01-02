@@ -1,4 +1,4 @@
-// This fork requires the Session and browser APIs from DSH 0.4.1-alpha.1.
+// This fork requires the Session and browser APIs from DSH 0.4.1-alpha.2.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -6,7 +6,7 @@ import { validateTypertManifest } from '@deepseek-ai/dsh-typert-loader'
 
 const require = createRequire(import.meta.url)
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
-const version = '0.4.1-alpha.1'
+const version = '0.4.1-alpha.2'
 for (const target of process.argv.slice(2)) assert.equal(target, version, 'Unsupported DSH version')
 const hostPackages = new Set([...pkg.dsh.client.inject, ...Object.keys(pkg.dependencies), ...Object.keys(pkg.peerDependencies)]
   .filter(name => name.startsWith('@deepseek-ai/dsh-')))

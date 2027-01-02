@@ -1,4 +1,4 @@
-# DSH-LHG-Utils（v26.12.31-lhg）
+# DSH-LHG-Utils（v27.1.3-lhg）
 
 [English](README.md)
 
@@ -21,7 +21,7 @@
 
 仓库：[davidLi17/dsh-lhg-utils](https://github.com/davidLi17/dsh-lhg-utils)
 
-本版适配 DeepSeek Harness 0.4.1-alpha.1。安装包为 `@davidli/dsh-lhg-btw`，组件和配置仍使用 `michengai-btw`。使用 GitHub 安装源 `github:davidLi17/dsh-lhg-utils#<commit>`，将 `<commit>` 替换为目标提交。首次引入 Typert 接口后请完全退出并重启 Desktop。
+本版适配 DeepSeek Harness 0.4.1-alpha.2。安装包为 `@davidli/dsh-lhg-btw`，组件和配置仍使用 `michengai-btw`。使用 GitHub 安装源 `github:davidLi17/dsh-lhg-utils#<commit>`，将 `<commit>` 替换为目标提交。首次引入 Typert 接口后请完全退出并重启 Desktop。
 
 本插件使用官方侧边对话相同的服务名、资源和持久记录。请确保同一配置中只启用一个实现。使用内置批注时也请关闭独立的 `dsh-codex-annotations`。原有批注继续使用同一客户端的 `dsh-codex-annotations:v1:` 数据。
 
@@ -33,7 +33,7 @@
 
 主对话开始一轮后，单独输入 `/side` 或 `/btw`，也可按 Ctrl+Alt+S（Mac 为 ⌥⌘S）、点击右侧栏开始页卡片，或选中文字后点「侧边对话」。命令只支持单独使用，问题写在打开的侧边输入框中。
 
-侧边对话继承当前历史，默认折叠。开始使用后，可从会话面板重开、重命名、复制 ID 或归档。关闭未使用的标签会自动归档。定稿回复可引用到主对话。两个会话共享工作区，默认只读由系统提示引导，文件修改会互相影响。
+侧边对话继承当前历史，默认折叠。开始使用后，可从会话面板重开、重命名、复制 ID 或归档。关闭含未发送文字、引用或附件的标签后，可在当前窗口从父会话面板重开。请在退出或刷新前处理附件，附件仅在当前窗口保留。未使用的空白标签仍会自动归档。定稿回复可引用到主对话。两个会话共享工作区，默认只读由系统提示引导，文件修改会互相影响。
 
 ### 原文批注
 

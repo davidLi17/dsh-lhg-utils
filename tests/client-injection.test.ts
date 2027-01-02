@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { Context, type Plugin } from '@deepseek-ai/cordis'
+import { Context, type Component } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -14,7 +14,7 @@ import { hostLocaleRuntime } from './host-client-fixtures'
 
 const tick = async () => { for (let i = 0; i < 6; i++) await new Promise(resolve => setTimeout(resolve, 0)) }
 
-async function mountClient(betterSidebar: boolean, nodes: any[] = [], interactions: any[] = []) {
+async function mountClient(betterSidebar: boolean, nodes: any[] = [], interactions: any[] = [], lateRemote = false) {
   const ctx = new Context()
   onTestFinished(async () => {
     await ctx.fiber.dispose()
@@ -30,8 +30,8 @@ async function mountClient(betterSidebar: boolean, nodes: any[] = [], interactio
   })
   const require = createRequire(import.meta.url)
   const externals = new Set<string>()
-  let client!: Plugin
-  const load = ({ id, factory }: { id: string; factory: (resolve: (key: string) => unknown) => Plugin }) => {
+  let client!: Component
+  const load = ({ id, factory }: { id: string; factory: (resolve: (key: string) => unknown) => Component }) => {
     expect(id).toBe(owner)
     client = factory(key => {
       externals.add(key)
@@ -68,6 +68,9 @@ async function mountClient(betterSidebar: boolean, nodes: any[] = [], interactio
   }
   const Locale = hostLocaleRuntime()
   const sidechat = { fork, archiveUnused }
+  const draft = { draft: '', occurrences: [] as unknown[], attachmentIds: [] as string[], phase: 'plain' }
+  const openResource = vi.fn()
+  const deletingSessionIds: string[] = []
   const binding = {
     ctx: { effect: (fn: () => () => void) => ctx.effect(fn), bail: () => true },
     session: { projections: { faceOf: () => snapshot({}) } },
@@ -77,14 +80,14 @@ async function mountClient(betterSidebar: boolean, nodes: any[] = [], interactio
     shortcuts: { ...actions, registerFixed: actions.register, observeFixedInput: () => () => {} },
     modelDirectories: { directoryFor: vi.fn() }, theme: {},
     sidebarRightTabs: tabs, sessionPanelActivities: actions, resources: actions,
-    sessions: { binding: () => binding, scope: () => ctx, list: snapshot({ byId: { child: { origin: 'side', retainedBy: {} } } }),
+    sessions: { binding: () => binding, scope: () => ctx, list: snapshot({ projectionsBySession: {}, byId: { child: { origin: 'side', parentId: 'main', retainedBy: {} } } }),
       retain: () => ({ binding: { ctx }, release }) },
-    uiWorkspace: {}, workspaces: { list: snapshot({ archivedSessionIds: [] }) },
-    uiSession: { sessionStatus: snapshot({}) }, 'uiSession:sessionStatus': snapshot({}),
+    uiWorkspace: {}, workspaces: { list: snapshot({ archivedSessionIds: [], deletingSessionIds }) },
+    uiSession: { sessionStatus: snapshot(new Map()) }, 'uiSession:sessionStatus': snapshot(new Map()),
     uiConversation: { binding: () => ({ target: () => snapshot({ nodes: new Map() }) }) },
-    conversation: { input: { for: () => ({ insertQuote, state: snapshot({ draft: '', occurrences: [], phase: 'idle' }) }) } },
+    conversation: { input: { for: () => ({ insertQuote, state: snapshot(draft) }) } },
     inputTriggers: { registerSource }, remoteAccess: { source: () => snapshot(true) },
-    sidebarRight: { mounted: snapshot('main'), openTabs: snapshot([]), openResourceIn,
+    sidebarRight: { mounted: snapshot('main'), openTabs: snapshot([]), openResourceIn, openResource,
       registerCloseHandler: (name: string, fn: Function) => register('close:' + name, fn) },
     remote: { $mount: mount, sidechat, session: {} }, 'remote:sidechat': sidechat, 'remote:session': {},
     slots: { entries: (name: string) => name === 'conversation.chat.node' ? nodes : name === 'conversation.chat.text-interaction' ? interactions : [], inject: (_name: string, callback: Function) => callback(),
@@ -93,13 +96,58 @@ async function mountClient(betterSidebar: boolean, nodes: any[] = [], interactio
   runInThisContext(readFileSync(require.resolve('@davidli/dsh-lhg-btw/client'), 'utf8'))
   expect([...externals].sort()).toEqual(['react', 'react-dom', 'react/jsx-runtime', 'zod', '@deepseek-ai/cordis',
     '@deepseek-ai/dsh-client-store', '@deepseek-ai/dsh-client-ui-primitives/client'].sort())
-  for (const [key, service] of Object.entries(services)) ctx.provide(key, service)
+  for (const [key, service] of Object.entries(services)) {
+    if (lateRemote && key === 'remote:sidechat') continue
+    ctx.provide(key, service)
+  }
   const plugin = ctx.plugin(client)
   await plugin.await()
   await tick()
-  return { ctx, client, plugin, owner, tabs, registry, get, registerSource, mount, fork, openResourceIn,
+  if (lateRemote) {
+    expect(registry.has('btw')).toBe(false)
+    expect(releaseRemote).not.toHaveBeenCalled()
+    ctx.provide('remote:sidechat', sidechat)
+    await tick()
+  }
+  return { ctx, client, plugin, owner, tabs, registry, get, registerSource, mount, fork, openResourceIn, draft, openResource, deletingSessionIds,
     insertQuote, release, archiveUnused, set, releaseRemote, sourceStop, storage, unsubscribe }
 }
+
+it('keeps the client mounted while waiting for the sidechat Remote on Cordis alpha.3', async () => {
+  const { registry, mount } = await mountClient(false, [], [], true)
+  expect(mount).toHaveBeenCalledOnce()
+  expect(registry.has('btw')).toBe(true)
+  expect(registry.has('side')).toBe(true)
+})
+
+it('reopens unsent children only from their parent and archives only after clearing the composer', async () => {
+  const { registry, tabs, draft, openResource, archiveUnused, deletingSessionIds } = await mountClient(true)
+  const contentId = 'dsh-resource://sidechat/session/child'
+  const kind = tabs.claim(contentId).kind
+  const close = () => registry.get(`close:${kind}`)('main', { id: 'tab', contentId })
+  const panel = registry.get('sidechat').observe('main')
+  for (const change of [{ draft: 'unsent' }, { draft: '> quote' }, { occurrences: [{ ref: 'file' }] }, { attachmentIds: ['file'] }]) {
+    Object.assign(draft, { draft: '', occurrences: [], attachmentIds: [] }, change)
+    const saved = structuredClone(draft)
+    close()
+    await tick()
+    expect(archiveUnused).not.toHaveBeenCalled()
+    expect(registry.get('sidechat').observe('other').getSnapshot()).toEqual([])
+    expect(panel.getSnapshot().map((row: any) => row.id)).toEqual(['child'])
+    panel.getSnapshot()[0].action.onClick()
+    expect(openResource).toHaveBeenLastCalledWith(contentId, { kind })
+    expect(draft).toEqual(saved)
+  }
+  draft.attachmentIds = []
+  close()
+  await tick()
+  expect(panel.getSnapshot()).toEqual([])
+  expect(archiveUnused).toHaveBeenCalledOnce()
+  deletingSessionIds.push('child')
+  close()
+  await tick()
+  expect(archiveUnused).toHaveBeenCalledOnce()
+})
 
 it.each([false, true])('mounts and toggles Sidechat independently of annotations (Better Sidebar active: %s)', async betterSidebar => {
   const { ctx, client, plugin, owner, tabs, registry, get, registerSource, mount, fork, openResourceIn,

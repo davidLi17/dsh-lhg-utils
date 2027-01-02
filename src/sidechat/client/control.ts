@@ -75,6 +75,8 @@ export class SidechatControl {
   readonly renameTarget = createSnapshotStore<SidechatRenameTarget | null>(null)
   /** Active stop-and-archive confirmation target, or null while closed. */
   readonly archiveConfirm = createSnapshotStore<SidechatArchiveConfirm | null>(null)
+  // Unsent children have no Host activity record yet. Keep only their IDs in this window.
+  readonly draftTabs = createSnapshotStore<ReadonlySet<SessionId>>(new Set())
   private serial = 0
   private closed = false
   /** Waits for the Host's announcement of a created child, released at disposal. */
@@ -228,16 +230,28 @@ export class SidechatControl {
   }
 
   /**
-   * Ask the Host to silently archive a side conversation when its last visible tab in this window closes; the Host
-   * decides solely from `isSideUsageEvent` in the authoritative Session log.
+   * Inspect the composer before the Sidebar releases its binding. Only ask the Host to
+   * check for unused history when the child has no unsent input.
    * @param ownerSessionId - Session owning the closing right-Sidebar tab.
    * @param tab - closing tab record.
    */
   closeTab(ownerSessionId: SessionId, tab: Pick<TabRecord, 'id' | 'contentId'>): void {
     const childId = parseSidechatAddress(tab.contentId)
-    if (childId === undefined || !this.canAutoArchive(childId, ownerSessionId, tab.id)) {
-      return
+    if (childId === undefined || this.closed) return
+    const row = this.ctx.sessions.list.getSnapshot().byId[childId]
+    if (row?.origin !== 'side') return
+    const binding = this.ctx.sessions.binding(childId)
+    const state = binding && this.ctx.conversation.input.for(binding.ctx).state.getSnapshot()
+    const keep = !state || state.draft.length > 0
+      || state.attachmentIds.length > 0 || state.occurrences.length > 0 || state.phase !== 'plain'
+    const current = this.draftTabs.getSnapshot()
+    if (keep !== current.has(childId)) {
+      const next = new Set(current)
+      if (keep) next.add(childId)
+      else next.delete(childId)
+      this.draftTabs.set(next)
     }
+    if (keep || !this.canAutoArchive(childId, ownerSessionId, tab.id)) return
     void this.archiveUnused(childId)
   }
 
@@ -253,7 +267,8 @@ export class SidechatControl {
     const flush = (): void => {
       scheduled = false
       if (!active || this.closed) return
-      const archived = new Set(this.ctx.workspaces.list.getSnapshot().archivedSessionIds)
+      const { archivedSessionIds, deletingSessionIds } = this.ctx.workspaces.list.getSnapshot()
+      const archived = new Set([...archivedSessionIds, ...deletingSessionIds])
       if (archived.size === 0) return
       const targets = new Set<SessionId>()
       for (const entry of this.ctx.sidebarRight.openTabs.getSnapshot()) {
@@ -360,7 +375,8 @@ export class SidechatControl {
 
   private canAutoArchive(childId: SessionId, closingOwnerId?: SessionId, closingTabId?: string): boolean {
     if (this.closed || this.pendingArchive.has(childId)) return false
-    if (this.ctx.workspaces.list.getSnapshot().archivedSessionIds.includes(childId)) return false
+    const { archivedSessionIds, deletingSessionIds } = this.ctx.workspaces.list.getSnapshot()
+    if (archivedSessionIds.includes(childId) || deletingSessionIds.includes(childId)) return false
     if (this.ctx.sidebarRight.mounted.getSnapshot() === childId) return false
     const row = this.ctx.sessions.list.getSnapshot().byId[childId]
     if (row?.origin !== 'side' || row.running) return false

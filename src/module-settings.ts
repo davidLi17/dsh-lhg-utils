@@ -1,4 +1,4 @@
-import type { Context, Fiber, Plugin } from '@deepseek-ai/cordis'
+import type { Component, Context, Fiber } from '@deepseek-ai/cordis'
 
 // Public loader event; keep the loader itself out of the plugin dependency graph.
 declare module '@deepseek-ai/cordis' {
@@ -24,7 +24,7 @@ export function moduleSettings(value: unknown): ModuleSettings {
 }
 
 /** Each feature has its own Cordis owner, so disabling one releases only its effects. */
-export function moduleLifecycle(ctx: Context, mounts: Partial<Record<ModuleKey, Plugin>>) {
+export function moduleLifecycle(ctx: Context, mounts: Partial<Record<ModuleKey, Component>>) {
   const active = new Map<ModuleKey, Fiber>()
   let desired = { ...DEFAULT_MODULE_SETTINGS }
   let closed = false

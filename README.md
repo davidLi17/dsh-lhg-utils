@@ -1,4 +1,4 @@
-# DSH-LHG-Utils (v26.12.31-lhg)
+# DSH-LHG-Utils (v27.1.3-lhg)
 
 [简体中文](README.zh-CN.md)
 
@@ -21,7 +21,7 @@ Submit `/recap` in the main composer or select it from the native `/` menu to fi
 
 Repository: [davidLi17/dsh-lhg-utils](https://github.com/davidLi17/dsh-lhg-utils)
 
-This release targets DeepSeek Harness 0.4.1-alpha.1. Install `@davidli/dsh-lhg-btw` from `github:davidLi17/dsh-lhg-utils#<commit>` with the desired commit. The component and settings ID remains `michengai-btw`. Fully restart Desktop to discover the new Typert entry.
+This release targets DeepSeek Harness 0.4.1-alpha.2. Install `@davidli/dsh-lhg-btw` from `github:davidLi17/dsh-lhg-utils#<commit>` with the desired commit. The component and settings ID remains `michengai-btw`. Fully restart Desktop to discover the new Typert entry.
 
 Enable only one sidechat implementation per profile. The service, resource and persisted records share the official identifiers. Disable standalone `dsh-codex-annotations` when using the bundled annotations. Existing data remains under `dsh-codex-annotations:v1:` on the same client.
 
@@ -33,7 +33,7 @@ The independent settings `btw`, `annotations` and `reasoningShortcuts` default t
 
 After a turn starts, enter `/side` or `/btw` alone, press Ctrl+Alt+S (⌥⌘S on Mac), use the right sidebar Start card, or choose Side conversation on a text selection. Type your question in the new tab. The commands take no arguments.
 
-Inherited history starts folded. Used conversations appear in the Session panel, where you can reopen, rename, copy the ID or archive them. Closing an unused tab archives it. You can quote a finished reply in the main conversation. A prompt requests read-only inspection by default. Both conversations share workspace files.
+Inherited history starts folded. Used conversations appear in the Session panel, where you can reopen, rename, copy the ID or archive them. Reopen unsent drafts from the parent Session panel in the same window. Handle attachments before reloading or quitting, as they only live in that window. Empty unused tabs still archive on close. You can quote a finished reply in the main conversation. A prompt requests read-only inspection by default. Both conversations share workspace files.
 
 ### Text annotations
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## [27.1.3-lhg] - 2027-01-03
+
+- Support DSH 0.4.1-alpha.2 and Cordis 4.3.1-alpha.3, including late registration of the sidechat Remote.
+- Reopen a tab with unsent text, quotes or attachments from the parent Session panel in the same window. Empty unused tabs still archive on close. Closing a tab never permanently deletes the session.
+
 ## [26.12.31-lhg.4] - 2026-12-31
 
 - Shorten the Chinese selection bar quote label from "引用文本" to "引用" so the single-row bar reads "引用 | 批注 | 侧边对话".

@@ -47,7 +47,8 @@ export const inject = [
 export async function mountSidechat(ctx: Context, contribution: TypertRemoteContribution): Promise<() => Promise<void>> {
   const disposeRemote = await ctx.remote.$mount(contribution)
   const ui = ctx.inject(['remote:sidechat', 'remote:session', ...inject.slice(1)], registerUi)
-  try { await ui } catch (error) { await ui.dispose(); await disposeRemote(); throw error }
+  // A pending injection must survive until the Host advertises both Remotes.
+  try { await ui.await() } catch (error) { await ui.dispose(); await disposeRemote(); throw error }
   return async () => { await ui.dispose(); await disposeRemote() }
 }
 
@@ -84,7 +85,10 @@ function registerUi(ctx: Context): void {
   }, SidechatToast)), 'sidechat: notices and dialogs')
   registerSidechatMenu(ctx, control, t)
   ctx.effect(() => ctx.resources.register(sidechatResourceProvider(ctx.sessions, ctx.uiConversation, {
-    isArchived: childId => ctx.workspaces.list.getSnapshot().archivedSessionIds.includes(childId),
+    isArchived: childId => {
+      const { archivedSessionIds, deletingSessionIds } = ctx.workspaces.list.getSnapshot()
+      return archivedSessionIds.includes(childId) || deletingSessionIds.includes(childId)
+    },
     onArchived: (childId) => { control.closeArchivedTab(childId) },
   })), 'sidechat: child resources')
   const defaultShortcut = { code: 'KeyS', modifiers: ['primary', 'alt'] } as const
@@ -174,6 +178,7 @@ function registerUi(ctx: Context): void {
         let cachedList: ReturnType<typeof ctx.sessions.list.getSnapshot> | undefined
         let cachedStatus: ReturnType<typeof scope.uiSession.sessionStatus.getSnapshot> | undefined
         let cachedWorkspaces: ReturnType<typeof ctx.workspaces.list.getSnapshot> | undefined
+        let cachedDrafts: ReadonlySet<SessionId> | undefined
         let cached: readonly SessionPanelActivityItem[] = []
         const openHandlers = new Map<string, () => void>()
         const openHandler = (childId: SessionId): () => void => {
@@ -190,12 +195,15 @@ function registerUi(ctx: Context): void {
             const list = ctx.sessions.list.getSnapshot()
             const status = scope.uiSession.sessionStatus.getSnapshot()
             const workspaces = ctx.workspaces.list.getSnapshot()
-            if (list !== cachedList || status !== cachedStatus || workspaces !== cachedWorkspaces) {
+            const drafts = control.draftTabs.getSnapshot()
+            if (list !== cachedList || status !== cachedStatus || workspaces !== cachedWorkspaces || drafts !== cachedDrafts) {
+              cachedDrafts = drafts
               cachedList = list
               cachedStatus = status
               cachedWorkspaces = workspaces
               cached = sidechatActivities(
-                list.projectionsBySession, list.byId, status, sessionId, openHandler, workspaces.archivedSessionIds,
+                list.projectionsBySession, list.byId, status, sessionId, openHandler,
+                [...workspaces.archivedSessionIds, ...workspaces.deletingSessionIds], drafts,
               )
             }
             return cached
@@ -205,6 +213,7 @@ function registerUi(ctx: Context): void {
               ctx.sessions.list.subscribe(listener),
               scope.uiSession.sessionStatus.subscribe(listener),
               ctx.workspaces.list.subscribe(listener),
+              control.draftTabs.subscribe(listener),
             ]
             return () => {
               for (const off of offs) off()

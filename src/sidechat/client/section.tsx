@@ -69,9 +69,14 @@ export function sidechatActivities(
   sessionId: SessionId,
   openHandler: (childId: SessionId) => () => void,
   archivedSessionIds?: readonly SessionId[],
+  draftTabs?: ReadonlySet<SessionId>,
 ): SessionPanelActivityItem[] {
   const archived = archivedSessionIds === undefined ? undefined : new Set(archivedSessionIds)
-  const ids = projections[sessionId]?.values.sideConversations ?? NO_SIDES
+  const ids = new Set(projections[sessionId]?.values.sideConversations ?? NO_SIDES)
+  for (const id of draftTabs ?? []) {
+    const child = summaries[id]
+    if (child?.origin === 'side' && child.parentId === sessionId) ids.add(id)
+  }
   const rows: SessionPanelActivityItem[] = []
   for (const childId of ids) {
     if (archived?.has(childId)) continue
